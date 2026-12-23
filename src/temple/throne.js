@@ -1,174 +1,75 @@
-// 莲花座（须弥座 + 覆莲 + 仰莲）与火焰背光。单位与造像一致（坐像底宽≈1.1）。
+// 莲花宝座：圭角底座 → 覆莲 → 束腰（壶门、卷草、间柱）→ 仰莲三重 → 莲台联珠。单位与造像一致，全部参数网格、每种材质一次绘制。
 import * as THREE from 'three';
-import { M } from '../core/materials.js';
-import { petalGeometry } from '../sculpt/props.js';
+import { assembleStatue } from '../sculpt/pool.js';
+import { grid, lathe, sphere, tube, xf, curve } from '../sculpt/core/kit.js';
+import { concat, compact } from '../sculpt/core/build.js';
+import { bakeAO } from '../sculpt/core/ao.js';
+import { table, ss, gauss } from '../sculpt/core/math.js';
 
-function lathe(profile, seg = 64) {
-  return new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), seg);
-}
-function mesh(g, m) { const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; return o; }
-
-// 朱红莲瓣 + 描金叶脉（Canvas 程序贴图；金线同时写入金属度贴图）
-let _petalMat = null;
-function redPetalMaterial() {
-  if (_petalMat) return _petalMat;
-  const W = 256, H = 512;
-  const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
-  const col = mk(), met = mk();
-  const g = col.getContext('2d'), m = met.getContext('2d');
-  const grd = g.createLinearGradient(0, H, 0, 0);
-  grd.addColorStop(0, '#5e1410'); grd.addColorStop(0.35, '#8e231b'); grd.addColorStop(0.8, '#a8352a'); grd.addColorStop(1, '#b8473a');
-  g.fillStyle = grd; g.fillRect(0, 0, W, H);
-  m.fillStyle = '#000'; m.fillRect(0, 0, W, H);
-  const line = (ctx, w, color) => { ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round'; };
-  // 叶脉：自瓣根中心放射到瓣尖附近
-  for (const ctx of [g, m]) {
-    line(ctx, 3.2, ctx === g ? '#e9be62' : '#fff');
-    for (let i = -7; i <= 7; i++) {
-      const t = i / 7.5;
-      ctx.beginPath();
-      ctx.moveTo(W / 2 + t * 18, H - 4);
-      ctx.quadraticCurveTo(W / 2 + t * W * 0.5, H * 0.45, W / 2 + t * W * 0.28 * (1 - Math.abs(t) * 0.3), H * (0.08 + 0.12 * Math.abs(t) ** 1.6));
-      ctx.stroke();
-    }
-    // 描金边
-    line(ctx, 9, ctx === g ? '#f0c86a' : '#fff');
-    ctx.strokeRect(0, 0, W, H);
-  }
-  const map = new THREE.CanvasTexture(col); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
-  const metalnessMap = new THREE.CanvasTexture(met);
-  _petalMat = new THREE.MeshStandardMaterial({ map, metalnessMap, metalness: 1, roughness: 0.42, side: THREE.DoubleSide });
-  return _petalMat;
-}
-
+const OUT = table([[0, 0.6], [0.18, 0.84], [0.42, 1.0], [0.62, 0.97], [0.8, 0.72], [0.9, 0.42], [0.965, 0.16], [1, 0.0]]);
 /**
- * 莲花座。返回 Group，顶面在 y = top（返回值 group.userData.top）。
- * r: 座面半径（造像盘坐半宽 ≈ 0.56 → r ≈ 0.6）
+ * 宝装莲瓣：双瓣鼓起、中脊、卷边。沿 prof(v)→[径向, 高] 的中线生长，half 为瓣中央的半角宽（弧度）
  */
-export function lotusThrone(r = 0.62, opt = {}) {
-  const g = new THREE.Group();
-  const red = M.lacquerRed(), gold = M.gold();
-  const petalGold = opt.petalMat || redPetalMaterial();
-  const petalInner = petalGold;
-  const seg = 96;
-
-  // ---- 须弥座（束腰） ----
-  const R0 = r * 1.3;
-  const base = lathe([
-    [0, 0], [R0, 0], [R0, 0.05], [R0 * 0.96, 0.06], [R0 * 0.96, 0.1],
-    [R0 * 0.86, 0.17], [R0 * 0.8, 0.19], [R0 * 0.8, 0.3], [R0 * 0.86, 0.32], [R0 * 0.96, 0.4], [R0 * 0.98, 0.42], [R0 * 0.98, 0.46], [0, 0.46],
-  ], seg);
-  g.add(mesh(base, red));
-  // 金色线脚
-  for (const [rr, y, h] of [[R0 * 0.97, 0.055, 0.012], [R0 * 0.81, 0.19, 0.01], [R0 * 0.81, 0.3, 0.01], [R0 * 0.985, 0.42, 0.012]]) {
-    const t = mesh(new THREE.TorusGeometry(rr, h, 8, seg), gold);
-    t.rotation.x = Math.PI / 2; t.position.y = y; g.add(t);
-  }
-  // 束腰上的壶门装饰（小方框）
-  const n = 12;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    const box = mesh(new THREE.BoxGeometry(R0 * 0.26, 0.07, 0.012), gold);
-    box.position.set(Math.sin(a) * R0 * 0.8, 0.245, Math.cos(a) * R0 * 0.8);
-    box.rotation.y = a;
-    g.add(box);
-  }
-
-  // ---- 覆莲（向下） ----
-  const y0 = 0.46;
-  const down = petalGeometry(0.2, 0.09, 0.03, 0.02);
-  for (let i = 0; i < 22; i++) {
-    const a = (i / 22) * Math.PI * 2;
-    const p = mesh(down, petalGold);
-    p.position.set(Math.sin(a) * R0 * 0.78, y0 + 0.18, Math.cos(a) * R0 * 0.78);
-    p.rotation.order = 'YXZ'; p.rotation.y = a; p.rotation.x = Math.PI - 0.55;
-    g.add(p);
-  }
-  g.add(mesh(lathe([[0, y0], [R0 * 0.95, y0], [R0 * 0.75, y0 + 0.2], [0, y0 + 0.2]], seg), red));
-
-  // ---- 仰莲（三层） ----
-  const y1 = y0 + 0.2;
-  g.add(mesh(lathe([[0, y1], [R0 * 0.75, y1], [r * 0.8, y1 + 0.2], [r * 0.82, y1 + 0.3], [0, y1 + 0.3]], seg), M.paint(0x7a2b22, 0.6)));
-  const layers = [[r * 1.0, 0.72, 20, 0.37, 0.125], [r * 0.9, 0.52, 18, 0.34, 0.12], [r * 0.8, 0.36, 16, 0.31, 0.115]];
-  layers.forEach(([rr, tilt, cnt, len, w], li) => {
-    const pg = petalGeometry(len, w, 0.06, 0.05);
-    for (let i = 0; i < cnt; i++) {
-      const a = ((i + li * 0.5) / cnt) * Math.PI * 2;
-      const p = mesh(pg, li === 2 ? petalInner : petalGold);
-      p.position.set(Math.sin(a) * rr, y1 + 0.01 + li * 0.015, Math.cos(a) * rr);
-      p.rotation.order = "YXZ"; p.rotation.y = a; p.rotation.x = tilt;
-      g.add(p);
-    }
-  });
-  const top = y1 + 0.3;
-  g.add(mesh(lathe([[0, top - 0.02], [r, top - 0.02], [r, top], [0, top]], seg), gold));
-  g.userData.top = top;
-  return g;
+function petal(cls, prof, half, { bulge = 0.03, rim = 0.012, th = 0.012, nu = 18, nv = 20, tint = 0.7, flip = false } = {}) {
+  const N = (v) => { const a = prof(Math.max(0, v - 0.01)), b = prof(Math.min(1, v + 0.01)), dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return flip ? [-dy / l, dx / l] : [dy / l, -dx / l]; };
+  const at = (u, v, off) => { const [r, y] = prof(v), n = N(v), a = u * OUT(v) * half; const R = r + n[0] * off; return [Math.sin(a) * R, y + n[1] * off, Math.cos(a) * R]; };
+  const relief = (u, v) => { const s = Math.sin(Math.PI * Math.min(1, v * 0.96)), a = Math.abs(u); const lobe = Math.pow(Math.max(0, 1 - ((a - 0.44) / 0.4) ** 2), 1.1) * ss(0.02, 0.25, v) * ss(0.96, 0.7, v); return bulge * (0.35 * (1 - u * u) * s + 0.85 * lobe) + rim * gauss(a - 0.93, 0.07) * ss(0, 0.2, v) + rim * 0.9 * gauss(u, 0.05) * ss(0.1, 0.6, v); };
+  const w = (u) => Math.sign(u) * Math.pow(Math.abs(u), 0.85);
+  const f = grid(cls, nu, nv, (s, v) => { const u = w(s * 2 - 1); return [...at(u, v, relief(u, v)), 0.5 + 0.3 * gauss(Math.abs(u) - 0.93, 0.08) + 0.25 * gauss(u, 0.06) - 0.35 * gauss(Math.abs(u) - 0.8, 0.05)]; }, { tint, flip: !flip });
+  const b = grid(cls, 6, 9, (s, v) => at(s * 2 - 1, v, -th), { tint: 0.3, flip });
+  for (const m of [f, b]) for (let i = 0; i < m.col.length; i += 3) { const v = Math.floor(i / 3 / ((m === f ? nu : 6) + 1)) / (m === f ? nv : 9); m.col[i] = 255 * (0.35 + 0.65 * ss(0, 0.45, v)); }
+  return [f, b];
 }
+const ring = (list, n, off = 0) => { const out = []; for (let i = 0; i < n; i++) { const a = ((i + off) / n) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), R = [c, 0, s, 0, 1, 0, -s, 0, c]; for (const m of list) out.push(xf(m, { R })); } return out; };
+const beads = (cls, R, y, r, tint = 0.8) => { const n = Math.round((Math.PI * 2 * R) / (r * 2.15)), b = sphere(cls, [0, y, R], r, { seg: 10, rings: 6, tint }); return ring([b], n); };
 
-/**
- * 火焰纹舟形背光（身光 + 头光）。中心在造像背后，宽 w、高 h。
- */
-export function mandorla(w = 1.7, h = 2.4, opt = {}) {
-  const g = new THREE.Group();
-  const gold = M.gold();
-  const N = 360;
-  const outline = (rx, ry, flame) => {
-    const pts = [];
-    for (let i = 0; i < N; i++) {
-      const t = (i / N) * Math.PI * 2;
-      // 舟形：顶部收尖
-      const yy = Math.sin(t), xx = Math.cos(t) * (1 - 0.28 * Math.max(yy, 0) ** 2);
-      let f = 1;
-      if (flame) {
-        const u = t * 13;
-        const saw = ((u / (Math.PI * 2)) % 1 + 1) % 1;
-        f = 1 + flame * Math.pow(Math.max(0, Math.sin(saw * Math.PI)), 1.6) * (0.6 + 0.4 * Math.max(yy, -0.2));
-      }
-      pts.push(new THREE.Vector2(xx * rx * f, yy * ry * f));
-    }
-    return pts;
-  };
-  // 外圈火焰
-  const flameShape = new THREE.Shape(outline(w / 2, h / 2, 0.11));
-  const inner = new THREE.Path(outline(w / 2 * 0.86, h / 2 * 0.88, 0));
-  flameShape.holes.push(inner);
-  const flameMesh = mesh(new THREE.ExtrudeGeometry(flameShape, { depth: 0.035, bevelEnabled: true, bevelSize: 0.01, bevelThickness: 0.01, bevelSegments: 2 }), gold);
-  g.add(flameMesh);
-  // 内板（朱漆）+ 金色放射线
-  const plate = mesh(new THREE.ExtrudeGeometry(new THREE.Shape(outline(w / 2 * 0.87, h / 2 * 0.89, 0)), { depth: 0.02, bevelEnabled: false }), M.lacquerRed());
-  plate.position.z = -0.01;
-  g.add(plate);
-  const rays = new THREE.Group();
-  for (let i = 0; i < 36; i++) {
-    const a = (i / 36) * Math.PI * 2;
-    const len = h / 2 * 0.84 * (1 - 0.1 * Math.abs(Math.cos(a)));
-    const ray = mesh(new THREE.BoxGeometry(0.012, len, 0.012), gold);
-    ray.position.set(Math.cos(a) * len / 2 * 0.98, Math.sin(a) * len / 2 * 0.98, 0.025);
-    ray.rotation.z = a - Math.PI / 2;
-    ray.scale.x = 1 - 0.4 * (i % 2);
-    rays.add(ray);
-  }
-  rays.position.y = -h * 0.08;
-  g.add(rays);
-  // 内圈金线
-  const ring = mesh(new THREE.ExtrudeGeometry((() => { const s = new THREE.Shape(outline(w / 2 * 0.7, h / 2 * 0.72, 0)); s.holes.push(new THREE.Path(outline(w / 2 * 0.68, h / 2 * 0.7, 0))); return s; })(), { depth: 0.03, bevelEnabled: false }), gold);
-  g.add(ring);
-  // 头光：双重圆环 + 莲瓣纹
-  const hy = opt.headY ?? h * 0.22, hr = opt.headR ?? w * 0.21;
-  const halo = mesh(new THREE.CylinderGeometry(hr, hr, 0.025, 64), M.paint(0x2f5a48, 0.5));
-  halo.rotation.x = Math.PI / 2; halo.position.set(0, hy, 0.045); g.add(halo);
-  for (const [rr, t] of [[hr, 0.02], [hr * 0.78, 0.012]]) {
-    const tor = mesh(new THREE.TorusGeometry(rr, t, 10, 96), gold);
-    tor.position.set(0, hy, 0.06); g.add(tor);
-  }
-  const pg = petalGeometry(hr * 0.42, hr * 0.17, 0.015, 0);
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    const p = mesh(pg, gold);
-    p.position.set(Math.cos(a) * hr * 0.38, hy + Math.sin(a) * hr * 0.38, 0.06);
-    p.rotation.z = a - Math.PI / 2;
-    g.add(p);
-  }
-  return g;
+const cache = new Map();
+function build(r) {
+  const G = 'buddhaGold', D = 'darkGold', L = [], R0 = r * 1.3, k = r / 0.95; // 以 0.95 为基准设计
+  const add = (...m) => L.push(...m.flat());
+  // ---- 底座：两级圆台 + 如意云脚 ----
+  add(lathe(D, [[0, 0.0], [R0, 0.0], [R0, 0.022], [R0 * 0.985, 0.03], [R0 * 0.985, 0.085], [R0 * 0.965, 0.1], [R0 * 0.93, 0.108], [0, 0.108]], { seg: 128, tint: 0.4 }));
+  add(lathe(G, [[R0 * 0.94, 0.106], [R0 * 0.945, 0.112], [R0 * 0.94, 0.128], [R0 * 0.9, 0.136]], { seg: 128, tint: 0.8 }));
+  const nC = 20, w = Math.PI / nC; // 底座立面的卷云
+  const scroll = (dir) => curve([[0, 0.014], [0.3, 0.03], [0.62, 0.028], [0.82, 0.044], [0.74, 0.064], [0.58, 0.058], [0.62, 0.046]].map(([a, y]) => { const q = dir * a * w; return [Math.sin(q) * R0 * 0.992, y + 0.012, Math.cos(q) * R0 * 0.992]; }), 30);
+  add(ring([1, -1].map((d) => tube(G, scroll(d), (t) => 0.0075 * k * (1 - 0.55 * t), { seg: 7, tint: 0.8 })), nC)); add(ring([sphere(G, [0, 0.062, R0 * 0.99], [0.014, 0.016, 0.01], { seg: 12, tint: 0.8 })], nC, 0));
+  // ---- 覆莲两重 ----
+  const down = (r0, y0, r1, y1, c) => (v) => { const t = v; return [r0 + (r1 - r0) * Math.sin(t * Math.PI * 0.5) ** 0.9 + c * ss(0.75, 1, t), y0 + (y1 - y0) * (1 - Math.cos(t * Math.PI * 0.5)) + 0.02 * ss(0.85, 1, t)]; };
+  const nD = 24, hD = Math.PI / nD;
+  add(ring(petal(G, down(R0 * 0.76, 0.305, R0 * 0.915, 0.142, 0.012), hD * 0.94, { bulge: 0.026 * k, tint: 0.55 }), nD, 0.5));
+  add(ring(petal(G, down(R0 * 0.745, 0.325, R0 * 0.93, 0.168, 0.02), hD * 0.97, { bulge: 0.032 * k, tint: 0.75 }), nD, 0));
+  add(lathe(D, [[R0 * 0.93, 0.13], [R0 * 0.86, 0.2], [R0 * 0.74, 0.31], [R0 * 0.72, 0.33]], { seg: 96, tint: 0.1 }));
+  // ---- 束腰 ----
+  const Rw = R0 * 0.7, yw0 = 0.352, yw1 = 0.47;
+  add(lathe(G, [[R0 * 0.745, 0.322], [R0 * 0.752, 0.33], [R0 * 0.745, 0.338], [Rw + 0.012, 0.345], [Rw + 0.012, yw0]], { seg: 128, tint: 0.8 }), beads(G, Rw + 0.028 * k, 0.352, 0.0095 * k));
+  add(lathe(D, [[Rw, yw0], [Rw * 0.985, yw0 + 0.01], [Rw * 0.985, yw1 - 0.01], [Rw, yw1]], { seg: 128, tint: 0.15 }));
+  add(lathe(G, [[Rw + 0.012, yw1], [Rw + 0.012, yw1 + 0.008], [R0 * 0.74, yw1 + 0.016], [R0 * 0.746, yw1 + 0.024], [R0 * 0.73, yw1 + 0.032]], { seg: 128, tint: 0.8 }), beads(G, Rw + 0.028 * k, yw1 + 0.002, 0.0095 * k));
+  const nW = 16, ww = Math.PI / nW, P = (a, y, o = 0) => [Math.sin(a) * (Rw * 0.99 + o), y, Math.cos(a) * (Rw * 0.99 + o)];
+  const ym = (yw0 + yw1) / 2, hh = (yw1 - yw0) / 2;
+  const kumen = curve([[-0.72, -0.62], [0.72, -0.62], [0.78, 0.1], [0.5, 0.52], [0.2, 0.5], [0, 0.72], [-0.2, 0.5], [-0.5, 0.52], [-0.78, 0.1]].map(([a, b]) => P(a * ww, ym + b * hh, 0.006)), 72, true);
+  const vine = (d) => curve([[0, -0.42], [0.18, -0.2], [0.42, -0.3], [0.56, -0.02], [0.4, 0.2], [0.24, 0.06], [0.34, -0.06]].map(([a, b]) => P(d * a * ww, ym + b * hh, 0.004)), 30);
+  add(ring([tube(G, kumen, 0.0055 * k, { seg: 7, closed: true, tint: 0.8 }), ...[1, -1].map((d) => tube(G, vine(d), (t) => 0.0062 * k * (1 - 0.6 * t), { seg: 6, tint: 0.7 })), sphere('jewel', P(0, ym + 0.02 * hh, 0.004), [0.015 * k, 0.019 * k, 0.012 * k], { seg: 16, tint: 0 }), sphere(G, P(0, ym + 0.02 * hh, -0.002), [0.021 * k, 0.026 * k, 0.012 * k], { seg: 16, tint: 0.8 })], nW));
+  add(ring([lathe(G, [[0.012, yw0], [0.016, yw0 + 0.012], [0.009, yw0 + 0.022], [0.013, ym], [0.009, yw1 - 0.022], [0.016, yw1 - 0.012], [0.012, yw1]], { seg: 12, at: [0, 0, Rw + 0.004], tint: 0.8 })], nW, 0.5));
+  // ---- 仰莲三重 ----
+  const up = (r0, y0, r1, y1, c) => (v) => [r0 + (r1 - r0) * Math.sin(v * Math.PI * 0.5) ** 0.75 + c * v ** 5 - 0.03 * k * ss(0.4, 1, v) * (1 - v), y0 + (y1 - y0) * (0.22 * v + 0.78 * v * v ** 0.35)];
+  const nU = 24, hU = Math.PI / nU;
+  add(lathe(D, [[R0 * 0.7, 0.49], [r * 0.93, 0.54], [r * 1.0, 0.68], [r * 0.99, 0.93]], { seg: 96, tint: 0.1 }));
+  add(ring(petal(G, up(R0 * 0.72, 0.505, r * 1.2, 0.735, 0.05 * k), hU * 1.0, { bulge: 0.036 * k, rim: 0.013, flip: true, tint: 0.8 }), nU, 0));
+  add(ring(petal(G, up(R0 * 0.72, 0.525, r * 1.14, 0.845, 0.045 * k), hU * 1.0, { bulge: 0.034 * k, flip: true, tint: 0.65 }), nU, 0.5));
+  add(ring(petal(G, up(R0 * 0.72, 0.56, r * 1.06, 0.935, 0.035 * k), hU * 1.0, { bulge: 0.03 * k, flip: true, tint: 0.55 }), nU, 0));
+  // 莲须：台侧一周细蕊
+  add(ring([tube(G, curve([[0, 0.72, r * 1.0], [0, 0.82, r * 1.012], [0, 0.895, r * 1.012]], 5), 0.0042 * k, { seg: 5, tint: 0.7 }), sphere(G, [0, 0.9, r * 1.013], 0.0072 * k, { seg: 7, rings: 5, tint: 0.85 })], 132));
+  // ---- 莲台面 ----
+  add(lathe(G, [[r * 0.985, 0.915], [r * 1.0, 0.925], [r * 1.0, 0.94], [r * 0.985, 0.952], [r * 0.95, 0.957], [r * 0.93, 0.96], [0, 0.96]], { seg: 128, tint: 0.45 }), beads(G, r * 0.965, 0.957, 0.0085 * k));
+  const by = {}; for (const m of L) (by[m.cls] ||= []).push(m);
+  const meshes = Object.entries(by).map(([cls, a]) => ({ cls, ...concat(a) }));
+  bakeAO(meshes, { res: 110, reach: 0.12, floor: true, strength: 0.9 });
+  return meshes.map((m) => ({ cls: m.cls, ...compact(m) }));
 }
+/** 莲花座。顶面在 y = userData.top；r 为座面半径 */
+export function lotusThrone(r = 0.62) {
+  const key = r.toFixed(3); if (!cache.has(key)) { const g = assembleStatue({ meshes: build(r) }); cache.set(key, g.children); }
+  const g = new THREE.Group(); for (const m of cache.get(key)) { const c = new THREE.Mesh(m.geometry, m.material); c.castShadow = c.receiveShadow = true; c.name = 'throne-' + m.name; g.add(c); }
+  g.userData.top = 0.96; return g;
+}
+export { mandorla } from './mandorla.js';

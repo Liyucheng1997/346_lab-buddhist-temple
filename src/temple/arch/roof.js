@@ -1,6 +1,6 @@
 // 屋顶：庑殿 / 歇山 / 悬山 / 攒尖，含举折曲面、翼角起翘、筒瓦实例、瓦当滴水、正脊垂脊戗脊、吻兽、椽飞
 import * as THREE from 'three';
-import { PartBuilder, sweepRect, box, lathe, mergeGeometries } from './util.js';
+import { PartBuilder, sweepRect, sweepProfile, BEASTS, frameMat, box, lathe, mergeGeometries } from './util.js';
 import { AM } from './materials.js';
 
 const V = THREE.Vector3;
@@ -90,83 +90,16 @@ function faceGeometry(face, p, liftH, nu, nt, pitch, offset = 0, flip = false) {
 
 /** 筒瓦几何：半圆柱，轴向 +z，半圆在 +y 侧；长度 L，半径 r */
 function tubeGeo(r, L) {
-  const g = new THREE.CylinderGeometry(r, r, L, 6, 1, true, 0, Math.PI);
+  const g = new THREE.CylinderGeometry(r, r * 1.09, L * 1.04, 7, 1, true, 0, Math.PI);
   g.rotateX(Math.PI / 2); // 轴向 → z
   g.rotateZ(Math.PI / 2); // 让半圆朝 +y
   // 端部小封头（瓦口略突出）
   return g;
 }
 
-/** 鸱吻（正吻）：尾部上卷的龙鱼形，口衔脊端。scale ≈ 脊高 */
-function chiwenGeo(s) {
-  const parts = [];
-  const add = (g, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
-    const m = new THREE.Matrix4().compose(new V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new V(sx, sy, sz));
-    parts.push(g.clone().applyMatrix4(m));
-  };
-  // 身体（略倾斜的厚板）
-  add(new THREE.BoxGeometry(1.1 * s, 2.0 * s, 0.45 * s), 0.25 * s, 1.0 * s, 0, 0, 0, 0.12);
-  // 口（下颌张开咬住正脊）
-  add(new THREE.BoxGeometry(0.9 * s, 0.5 * s, 0.6 * s), -0.3 * s, 0.25 * s, 0);
-  add(new THREE.BoxGeometry(0.9 * s, 0.25 * s, 0.55 * s), -0.35 * s, 0.9 * s, 0, 0, 0, 0.25);
-  // 眼睛
-  add(new THREE.SphereGeometry(0.13 * s, 8, 6), -0.4 * s, 1.0 * s, 0.3 * s);
-  add(new THREE.SphereGeometry(0.13 * s, 8, 6), -0.4 * s, 1.0 * s, -0.3 * s);
-  // 尾部向内上卷（圆环段）
-  const tail = new THREE.TorusGeometry(0.55 * s, 0.17 * s, 7, 14, Math.PI * 1.15);
-  add(tail, 0.35 * s, 2.0 * s, 0, 0, 0, Math.PI * 0.1);
-  // 背鳍（几块薄板）
-  for (let i = 0; i < 4; i++) add(new THREE.BoxGeometry(0.2 * s, 0.45 * s, 0.1 * s), 0.85 * s - i * 0.1 * s, 0.6 * s + i * 0.42 * s, 0, 0, 0, 0.35);
-  // 背兽（小兽骑在吻背上）
-  add(new THREE.BoxGeometry(0.35 * s, 0.3 * s, 0.3 * s), 0.1 * s, 2.2 * s, 0);
-  add(new THREE.SphereGeometry(0.14 * s, 8, 6), -0.05 * s, 2.45 * s, 0);
-  // 剑把（插在背上）
-  add(new THREE.BoxGeometry(0.08 * s, 0.5 * s, 0.08 * s), 0.45 * s, 2.35 * s, 0, 0, 0, -0.3);
-  return mergeGeometries(parts, false);
-}
-
-/** 仙人骑凤 + 小兽行列 + 垂兽，沿脊方向 +z（向上坡），返回几何数组（局部，原点在脊面） */
-function beastRow(n, s) {
-  const list = [];
-  const add = (g, x, y, z, rx = 0, ry = 0, rz = 0) => {
-    const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z);
-    list.push(g.clone().applyMatrix4(m));
-  };
-  const body = new THREE.BoxGeometry(0.22 * s, 0.22 * s, 0.4 * s);
-  const head = new THREE.SphereGeometry(0.12 * s, 8, 6);
-  const ear = new THREE.ConeGeometry(0.05 * s, 0.12 * s, 5);
-  const leg = new THREE.BoxGeometry(0.06 * s, 0.14 * s, 0.06 * s);
-  // 仙人骑凤（最前端）：凤身 + 仙人
-  add(new THREE.BoxGeometry(0.2 * s, 0.18 * s, 0.5 * s), 0, 0.12 * s, 0.0);
-  add(new THREE.SphereGeometry(0.09 * s, 8, 6), 0, 0.28 * s, -0.3 * s); // 凤头
-  add(new THREE.ConeGeometry(0.06 * s, 0.25 * s, 6), 0, 0.3 * s, -0.42 * s, Math.PI / 2); // 凤喙
-  add(new THREE.BoxGeometry(0.12 * s, 0.26 * s, 0.14 * s), 0, 0.34 * s, 0.05 * s); // 仙人身体
-  add(new THREE.SphereGeometry(0.08 * s, 8, 6), 0, 0.54 * s, 0.05 * s); // 仙人头
-  add(new THREE.ConeGeometry(0.07 * s, 0.12 * s, 6), 0, 0.66 * s, 0.05 * s); // 冠
-  add(new THREE.BoxGeometry(0.5 * s, 0.06 * s, 0.2 * s), 0, 0.2 * s, 0.1 * s, 0.2); // 翅膀
-  // 小兽（龙、凤、狮、天马、海马、狻猊、押鱼、獬豸、斗牛）
-  for (let i = 0; i < n; i++) {
-    const z = 0.75 * s + i * 0.62 * s;
-    add(body, 0, 0.21 * s, z);
-    add(head, 0, 0.4 * s, z - 0.18 * s);
-    add(ear, -0.07 * s, 0.52 * s, z - 0.18 * s);
-    add(ear, 0.07 * s, 0.52 * s, z - 0.18 * s);
-    add(new THREE.ConeGeometry(0.05 * s, 0.22 * s, 5), 0, 0.32 * s, z + 0.3 * s, -Math.PI / 2 - 0.5); // 尾
-    for (const [lx, lz] of [[-0.08, -0.14], [0.08, -0.14], [-0.08, 0.14], [0.08, 0.14]]) add(leg, lx * s, 0.07 * s, z + lz * s);
-  }
-  // 垂兽（行列末端的大兽头，朝下坡）
-  const z = 0.75 * s + n * 0.62 * s + 0.2 * s;
-  add(new THREE.BoxGeometry(0.4 * s, 0.5 * s, 0.6 * s), 0, 0.3 * s, z);
-  add(new THREE.SphereGeometry(0.2 * s, 8, 6), 0, 0.55 * s, z - 0.25 * s);
-  add(new THREE.ConeGeometry(0.07 * s, 0.25 * s, 5), -0.12 * s, 0.78 * s, z - 0.25 * s);
-  add(new THREE.ConeGeometry(0.07 * s, 0.25 * s, 5), 0.12 * s, 0.78 * s, z - 0.25 * s);
-  add(new THREE.BoxGeometry(0.42 * s, 0.14 * s, 0.3 * s), 0, 0.4 * s, z - 0.4 * s);
-  return list;
-}
-
 /** 宝顶（攒尖顶尖）：葫芦形鎏金 */
 function baodingGeo(s) {
-  return lathe([[0, 0], [0.5, 0], [0.5, 0.1], [0.35, 0.14], [0.4, 0.3], [0.42, 0.55], [0.3, 0.8], [0.18, 0.9], [0.26, 1.05], [0.28, 1.25], [0.16, 1.45], [0.05, 1.55], [0.1, 1.7], [0, 1.8]].map(([r, y]) => [r * s, y * s]), 14);
+  return lathe([[0, 0], [0.55, 0], [0.55, 0.08], [0.44, 0.12], [0.36, 0.2], [0.36, 0.3], [0.46, 0.36], [0.46, 0.42], [0.3, 0.46], [0.4, 0.62], [0.44, 0.8], [0.4, 0.98], [0.26, 1.12], [0.16, 1.17], [0.2, 1.24], [0.27, 1.36], [0.26, 1.5], [0.16, 1.64], [0.07, 1.74], [0.03, 1.92], [0, 2.0]].map(([r, y]) => [r * s, y * s]), 32);
 }
 
 /**
@@ -193,7 +126,7 @@ export function buildRoof(opt, extBuilder = null) {
   // ---- 主屋面 ----
   const main = buildShell({
     style, W: width, D: depth, eaveY: eaveHeight, H: ridgeHeight, sides, lift, pitch, beasts, ridgeScale, rafters, overhang,
-    tileMat, tubeMat, ridgeMat, tMax: 1,
+    tileMat, tubeMat, ridgeMat, tMax: opt.tMax ?? 1, noMainRidge: !!opt.noMainRidge, tileColor, finial: opt.finial,
   });
   b.merge(main);
 
@@ -206,7 +139,7 @@ export function buildRoof(opt, extBuilder = null) {
     const H = lower.rise ?? skirt * 0.62 / (0.52 * tMax + 0.48 * tMax * tMax) * 1.0;
     const low = buildShell({
       style: 'wudian', W: lw, D: ld, eaveY: lower.eaveHeight, H, sides: 4, lift: lift * (lower.liftScale ?? 0.85), pitch, beasts: Math.max(3, beasts - 2), ridgeScale: ridgeScale * 0.8,
-      rafters, overhang, tileMat, tubeMat, ridgeMat, tMax, noMainRidge: true,
+      rafters, overhang, tileMat, tubeMat, ridgeMat, tMax, tileColor, noMainRidge: true,
     });
     b.merge(low);
   }
@@ -226,7 +159,7 @@ function buildShell(o) {
     const n = o.sides;
     const R = W / 2; // 内切半径（对边距一半）
     const E = 2 * R * Math.tan(Math.PI / n);
-    for (let k = 0; k < n; k++) faces.push(makeFace(E, R, R, E / 2, 1, (k * 2 * Math.PI) / n, 1));
+    for (let k = 0; k < n; k++) faces.push(makeFace(E, R, R, E / 2, shellTMax, (k * 2 * Math.PI) / n, 1));
   } else {
     if (style === 'xieshan') tBreak = 0.42;
     else if (style === 'xuanshan') tBreak = 0;
@@ -265,10 +198,10 @@ function buildShell(o) {
   // 筒瓦、瓦当、滴水
   const tubeL = pitch * 2.2, r = pitch * 0.26;
   const tube = tubeGeo(r, tubeL);
-  const wadang = new THREE.CylinderGeometry(r * 1.05, r * 1.05, 0.04, 10, 1, false, 0, Math.PI);
-  wadang.rotateX(Math.PI / 2).rotateZ(Math.PI / 2); // 半圆盘，法线沿 z
-  const dishui = new THREE.CylinderGeometry(0.001, pitch * 0.48, 0.03, 3, 1); // 三角形小滴水
-  dishui.rotateX(Math.PI / 2);
+  const wr = r * 1.18; // 瓦当：圆形，联珠边与中心凸纹
+  const wadang = lathe([[0, 0.030], [wr * 0.22, 0.026], [wr * 0.30, 0.010], [wr * 0.46, 0.012], [wr * 0.56, 0.024], [wr * 0.66, 0.010], [wr * 0.80, 0.010], [wr * 0.86, 0.030], [wr, 0.026], [wr, -0.05]], 14); wadang.rotateX(-Math.PI / 2);
+  const dsh = new THREE.Shape(); { const q = pitch * 0.5; dsh.moveTo(-q, 0); dsh.quadraticCurveTo(0, -q * 0.35, q, 0); dsh.quadraticCurveTo(q * 0.92, -q * 0.55, q * 0.45, -q * 0.72); dsh.quadraticCurveTo(q * 0.12, -q * 0.85, 0, -q * 1.15); dsh.quadraticCurveTo(-q * 0.12, -q * 0.85, -q * 0.45, -q * 0.72); dsh.quadraticCurveTo(-q * 0.92, -q * 0.55, -q, 0); }
+  const dishui = new THREE.ExtrudeGeometry(dsh, { depth: 0.02, bevelEnabled: false, curveSegments: 5 }); dishui.rotateY(Math.PI);
   const tubes = [], wds = [], dss = [], rafterMs = [], feiMs = [];
   const P = new V(), tT = new V(), tU = new V(), N = new V(), side = new V();
   const M = new THREE.Matrix4();
@@ -361,96 +294,58 @@ function buildShell(o) {
   b.inst(tube, tubeMat, tubes);
   b.inst(wadang, tubeMat, wds);
   b.inst(dishui, tubeMat, dss);
-  if (rafterMs.length) { b.inst(rafterGeo, AM.rafter(), rafterMs); b.inst(feiGeo, AM.rafter(), feiMs); }
+  if (rafterMs.length) { b.inst(rafterGeo, AM.rafter(), rafterMs); b.inst(feiGeo, AM.rafter(), feiMs); const cap = new THREE.BoxGeometry(0.094, 0.094, 0.012); b.inst(cap, AM.rafterEnd(), feiMs.map((q) => { const e = q.clone(); e.scale(new V(1, 1, 1 / 1.6)); return e; })); const cap2 = new THREE.CylinderGeometry(0.057, 0.057, 0.012, 10); cap2.rotateX(Math.PI / 2); b.inst(cap2, AM.rafterEnd(), rafterMs.map((q) => { const e = q.clone(); e.scale(new V(1, 1, 1 / rafterLen)); return e; })); }
   for (const pts of fasciaPts) b.add(sweepRect(pts, 0.1, 0.22), AM.redWood());
 
   // ---- 脊 ----
   const rs = (o.ridgeScale || 1) * THREE.MathUtils.clamp(W / 30, 0.6, 1.3);
-  const ridgeH = 0.75 * rs, ridgeW = 0.42 * rs;
-  const hipH = 0.42 * rs, hipW = 0.32 * rs;
-  const ridgeGeos = [];
+  const ridgeH = 0.95 * rs, ridgeW = 0.42 * rs, hipH = 0.46 * rs;
   const topY = eaveY + riseOf(1, H, p.a);
+  const color = o.tileColor || 'yellow', beastM = AM.beast(color);
+  // 正脊截面：当沟、压当条、群色条、通脊（内收）、盖瓦；竖脊较简
+  const MAIN = [[-0.36, 0], [0.36, 0], [0.36, 0.10], [0.27, 0.14], [0.27, 0.21], [0.33, 0.24], [0.33, 0.29], [0.20, 0.34], [0.17, 0.42], [0.17, 0.74], [0.20, 0.80], [0.27, 0.83], [0.27, 0.88], [0.18, 0.91], [0.13, 0.98], [0, 1.02], [-0.13, 0.98], [-0.18, 0.91], [-0.27, 0.88], [-0.27, 0.83], [-0.20, 0.80], [-0.17, 0.74], [-0.17, 0.42], [-0.20, 0.34], [-0.33, 0.29], [-0.33, 0.24], [-0.27, 0.21], [-0.27, 0.14], [-0.36, 0.10]];
+  const HIP = [[-0.36, -0.1], [0.36, -0.1], [0.36, 0.18], [0.24, 0.24], [0.24, 0.52], [0.34, 0.58], [0.34, 0.66], [0.22, 0.72], [0.14, 0.92], [0, 0.98], [-0.14, 0.92], [-0.22, 0.72], [-0.34, 0.66], [-0.34, 0.58], [-0.24, 0.52], [-0.24, 0.24], [-0.36, 0.18]];
+  const scl = (pr, k) => pr.map(([x, y]) => [x * k, y * k]);
+  const figures = (pts) => { // 仙人走兽 + 垂兽（pts 自檐口向上）
+    const n = o.beasts || 0; if (!n) return; const list = ['beast_xianren', 'beast_dragon', 'beast_phoenix', 'beast_lion', 'beast_tianma', 'beast_haima', 'beast_suanni', 'beast_dragon', 'beast_lion', 'beast_phoenix'];
+    const L = [0]; for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + pts[i].distanceTo(pts[i - 1])); const at = (d) => { d = Math.max(0, Math.min(L[L.length - 1], d)); let i = 1; while (i < L.length - 1 && L[i] < d) i++; return new V().lerpVectors(pts[i - 1], pts[i], (d - L[i - 1]) / Math.max(1e-6, L[i] - L[i - 1])); };
+    const s = 0.62 * rs, gap = s * 0.78; for (let i = 0; i <= n; i++) { const d = 0.22 * s + i * gap, q = at(d), dn = at(Math.max(0, d - 0.3)).sub(at(d + 0.3)).normalize(); const f = new V(dn.x, dn.y * 0.45, dn.z); const id = list[i % list.length]; q.y += hipH * 0.90; put(id, frameMat(q, f, s * (i ? 0.92 : 1))); }
+    const d = 0.22 * s + (n + 1.35) * gap, q = at(d), dn = at(d - 0.3).sub(at(d + 0.3)).normalize(); q.y += hipH * 0.72; put('chuishou', frameMat(q, new V(dn.x, dn.y * 0.6, dn.z), s * 1.55));
+  };
+  const put = (id, mt) => { const g = BEASTS[id] || BEASTS.beast_lion; if (g) b.inst(g, beastM, [mt]); };
+  const hip = (pts, k = 1) => b.add(sweepProfile(pts, scl(HIP, hipH * k)), ridgeMat);
   if (style === 'cuanjian') {
-    // 垂脊：每个顶点到宝顶
     for (const f of faces) {
-      const pts = [];
-      for (let j = 0; j <= 14; j++) { const t = j / 14; facePoint(f, 1, t * 0.985, p, lift, _a); pts.push(_a.clone().add(new V(0, hipH * 0.25, 0))); }
-      ridgeGeos.push(sweepRect(pts, hipW, hipH));
-      ridgeGeos.push(...beastsOnHip(pts, o.beasts, rs * 0.9, f));
+      const pts = []; for (let j = 0; j <= 18; j++) { const t = (j / 18) * Math.min(0.975, f.tMax); facePoint(f, 1, t, p, lift, _a); pts.push(_a.clone()); }
+      hip(pts); figures(pts);
     }
-    ridgeGeos.push(baodingGeo(rs * 1.6).translate(0, topY - 0.1, 0));
-    b.add(mergeGeometries(ridgeGeos, false), ridgeMat);
-    // 宝顶鎏金另加
-    b.add(baodingGeo(rs * 1.6).translate(0, topY - 0.1, 0), AM.gold());
+    if (!o.noMainRidge) b.add(baodingGeo(rs * (o.finial || 1.6)).translate(0, topY - 0.15, 0), AM.gold());
   } else {
-    // 正脊
     if (!o.noMainRidge) {
-      const half = Lr / 2;
-      const mr = [new V(-half - ridgeW * 0.2, topY + ridgeH / 2 - 0.05, 0), new V(half + ridgeW * 0.2, topY + ridgeH / 2 - 0.05, 0)];
-      ridgeGeos.push(sweepRect(mr, ridgeW, ridgeH));
-      // 脊座（压当条，略宽略矮）
-      ridgeGeos.push(sweepRect([new V(-half, topY + 0.08, 0), new V(half, topY + 0.08, 0)], ridgeW * 1.5, 0.25 * rs));
-      // 鸱吻
-      const cw = chiwenGeo(ridgeH * 1.35);
-      ridgeGeos.push(cw.clone().applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI).setPosition(half + ridgeW * 0.1, topY - 0.05, 0)));
-      ridgeGeos.push(cw.clone().applyMatrix4(new THREE.Matrix4().setPosition(-half - ridgeW * 0.1, topY - 0.05, 0)));
+      const half = Lr / 2 - ridgeH * 0.18; b.add(sweepProfile([new V(-half, topY - 0.1, 0), new V(0, topY - 0.1, 0), new V(half, topY - 0.1, 0)], scl(MAIN, ridgeH)), ridgeMat);
+      // 通脊浮雕：等距团花
+      const nb = Math.round(half * 2 / (ridgeH * 1.05)), boss = lathe([[0, 0.05], [0.05, 0.045], [0.08, 0.02], [0.13, 0.035], [0.17, 0.0]].map(([a, y]) => [a * ridgeH, y * ridgeH]), 10).rotateX(Math.PI / 2), ms = [];
+      for (let i = 0; i < nb; i++) for (const s of [1, -1]) ms.push(new THREE.Matrix4().makeRotationY(s > 0 ? 0 : Math.PI).setPosition(-half + (i + 0.5) * (2 * half / nb), topY - 0.1 + ridgeH * 0.58, s * ridgeH * 0.168)); b.inst(boss, ridgeMat, ms);
+      const cs = ridgeH * 2.35; for (const s of [-1, 1]) { const q = new V(s * (Lr / 2 + cs * 0.10), topY - 0.12, 0); if (BEASTS.chiwen) b.inst(BEASTS.chiwen, beastM, [new THREE.Matrix4().makeRotationY(s < 0 ? 0 : Math.PI).scale(new V(cs, cs, cs)).setPosition(q)]); }
     }
-    // 垂脊 / 戗脊：沿前后坡的两侧边缘（u=±1）
     const [front, back] = faces;
-    for (const f of [front, back]) {
-      for (const sgn of [-1, 1]) {
-        const pts = [];
-        const tEnd = Math.min(f.tMax, 0.995);
-        const n = 18;
-        for (let j = 0; j <= n; j++) {
-          const t = (j / n) * tEnd;
-          facePoint(f, sgn, t, p, lift, _a);
-          pts.push(_a.clone().add(new V(0, hipH * 0.3, 0)));
-        }
-        if (style === 'xuanshan') {
-          // 悬山：博风板沿山面坡缘
-          ridgeGeos.push(sweepRect(pts.map((q) => q.clone().add(new V(sgn * 0.12 * (f.rotY ? -1 : 1) * 0 + 0, -0.05, 0))), 0.08, 0.5));
-          continue;
-        }
-        // 歇山：tBreak 以上是垂脊（沿山花边缘），以下是戗脊——同一折线即可
-        ridgeGeos.push(sweepRect(pts, hipW, hipH));
-        // 戗脊兽行列（只放在 t ≤ tBreak 的下段）
-        ridgeGeos.push(...beastsOnHip(pts.filter((q, j) => (j / n) * tEnd <= Math.max(tBreak, 0.35) + 1e-6), o.beasts, rs, f));
-      }
+    for (const f of [front, back]) for (const sgn of [-1, 1]) {
+      const pts = [], tEnd = Math.min(f.tMax, 0.985), n = 26; for (let j = 0; j <= n; j++) { facePoint(f, sgn, (j / n) * tEnd, p, lift, _a); pts.push(_a.clone()); }
+      if (style === 'xuanshan') { hip(pts, 0.7); b.add(sweepRect(pts.map((q) => q.clone().add(new V(0, -0.22, 0))), 0.06, 0.42), AM.redWood()); continue; }
+      if (style === 'xieshan' && f.tMax >= 1) { const nb = Math.round(tBreak * n / tEnd); hip(pts.slice(0, nb + 1)); hip(pts.slice(nb)); figures(pts.slice(0, nb + 1)); const q = pts[nb].clone(), dn = pts[nb].clone().sub(pts[nb + 3]).normalize(); q.y += hipH * 0.6; put('chuishou', frameMat(q, new V(dn.x, dn.y * 0.5, dn.z), rs * 1.0)); }
+      else { hip(pts); figures(pts); }
     }
-    // 歇山山花（竖直三角面）+ 博风板
-    if (style === 'xieshan' && shellTMax >= 1) {
-      for (const sgn of [-1, 1]) {
-        const x = sgn * (Lr / 2 - 0.1);
-        const tri = [];
-        facePoint(front, sgn, tBreak, p, lift, _a); const zb = _a.z, yb = _a.y;
-        tri.push(new V(x, yb - 0.2, 0));
-        const n = 10;
-        const edge = [];
-        for (let j = 0; j <= n; j++) { const t = tBreak + (1 - tBreak) * (j / n); facePoint(front, sgn, t, p, lift, _a); edge.push(new V(x, _a.y - 0.02, _a.z)); }
-        const edgeB = edge.map((q) => new V(q.x, q.y, -q.z)).reverse();
-        const poly = [new V(x, yb - 0.15, zb), ...edge, ...edgeB.slice(1), new V(x, yb - 0.15, -zb)];
-        // 扇形三角化
-        const pos = [], idx = [];
-        const c = new V(x, yb, 0);
-        pos.push(c.x, c.y, c.z);
-        for (const q of poly) pos.push(q.x, q.y, q.z);
-        for (let i = 1; i < poly.length; i++) { if (sgn > 0) idx.push(0, i, i + 1); else idx.push(0, i + 1, i); }
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        g.setIndex(idx); g.computeVertexNormals();
-        const uv = new Float32Array((poly.length + 1) * 2);
-        for (let i = 0; i <= poly.length; i++) { uv[i * 2] = pos[i * 3 + 2] / 2; uv[i * 2 + 1] = pos[i * 3 + 1] / 2; }
-        g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-        b.add(g, AM.redWall());
-        // 博风板：沿两条坡缘
-        b.add(sweepRect(edge.map((q) => q.clone().add(new V(sgn * 0.1, 0.05, 0))), 0.1, 0.45), AM.rafter());
-        b.add(sweepRect(edgeB.map((q) => q.clone().add(new V(sgn * 0.1, 0.05, 0))), 0.1, 0.45), AM.rafter());
-        // 悬鱼
-        b.add(lathe([[0, 0], [0.18, -0.2], [0.22, -0.5], [0.08, -0.7], [0, -0.75]], 10).translate(x + sgn * 0.12, topY - 0.3, 0), AM.gold());
-      }
+    if (style === 'xieshan' && shellTMax >= 1) for (const sgn of [-1, 1]) { // 山花 + 博风 + 金钱绶带
+      const x = sgn * (Lr / 2 - 0.14), n = 14, edge = []; facePoint(front, 1, tBreak, p, lift, _a); const yb = _a.y - 0.3, zb = _a.z;
+      for (let j = 0; j <= n; j++) { facePoint(front, 1, tBreak + (1 - tBreak) * (j / n), p, lift, _a); edge.push([_a.z, _a.y - 0.05]); }
+      const sh = new THREE.Shape(); sh.moveTo(zb, yb); edge.forEach(([z, y]) => sh.lineTo(z, y)); [...edge].reverse().slice(1).forEach(([z, y]) => sh.lineTo(-z, y)); sh.lineTo(-zb, yb); sh.closePath();
+      const g = new THREE.ShapeGeometry(sh); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 2, uv.getY(i) / 2); g.rotateY(sgn > 0 ? Math.PI / 2 : -Math.PI / 2); g.translate(x, 0, 0); b.add(g, AM.redWall()); b.add(g.clone().translate(-sgn * 0.05, 0, 0), AM.board());
+      const E3 = (o2) => [...edge.map(([z, y]) => new V(x + sgn * o2, y - 0.18, z)), ...[...edge].reverse().slice(1).map(([z, y]) => new V(x + sgn * o2, y - 0.18, -z))]; const e3 = E3(0.10), mid = edge.length - 1;
+      b.add(sweepRect(e3.slice(0, mid + 1), 0.09, 0.52), AM.redWood()); b.add(sweepRect(e3.slice(mid), 0.09, 0.52), AM.redWood());
+      const nail = new THREE.SphereGeometry(0.045, 8, 6), nm = []; for (let i = 1; i < e3.length - 1; i += 2) for (let k = 0; k < 6; k++) { const a = k * 1.047; nm.push(new THREE.Matrix4().setPosition(e3[i].x + sgn * 0.05, e3[i].y + Math.sin(a) * 0.12, e3[i].z + Math.cos(a) * 0.12)); } b.inst(nail, AM.gold(), nm);
+      const hh = topY - yb;
+      for (const [y, z, r2] of [[yb + hh * 0.50, 0, hh * 0.10], [yb + hh * 0.24, -hh * 0.42, hh * 0.085], [yb + hh * 0.24, hh * 0.42, hh * 0.085], [yb + hh * 0.22, 0, hh * 0.085]]) { b.add(new THREE.TorusGeometry(r2, r2 * 0.22, 8, 28).rotateY(Math.PI / 2), AM.gold(), new THREE.Matrix4().setPosition(x + sgn * 0.03, y, z)); b.add(new THREE.TorusGeometry(r2 * 0.45, r2 * 0.16, 6, 4).rotateY(Math.PI / 2), AM.gold(), new THREE.Matrix4().setPosition(x + sgn * 0.03, y, z)); for (const q of [-1, 1]) b.add(sweepRect([new V(x + sgn * 0.03, y - r2, z), new V(x + sgn * 0.03, y - r2 * 1.8, z + q * r2 * 0.9), new V(x + sgn * 0.03, y - r2 * 2.5, z + q * r2 * 0.5), new V(x + sgn * 0.03, y - r2 * 3.1, z + q * r2 * 1.1)], 0.035, r2 * 0.26), AM.gold()); }
     }
-    b.add(mergeGeometries(ridgeGeos, false), ridgeMat);
   }
   return b;
 }
@@ -459,32 +354,6 @@ function buildShell(o) {
 function hxOf(f, t) {
   const hx = f.E / 2 - f.K * t;
   return f.hxMin !== undefined ? Math.max(hx, f.hxMin) : hx;
-}
-
-/** 在戗脊折线上放置走兽行列（从檐口端开始向上） */
-function beastsOnHip(pts, n, s, face) {
-  if (n <= 0 || pts.length < 3) return [];
-  const list = beastRow(n, s);
-  const out = [];
-  // 沿折线取弧长位置并放置
-  const lens = [0];
-  for (let i = 1; i < pts.length; i++) lens.push(lens[i - 1] + pts[i].distanceTo(pts[i - 1]));
-  const total = lens[lens.length - 1];
-  const at = (d) => {
-    d = Math.max(0, Math.min(total, d));
-    let i = 1; while (i < lens.length - 1 && lens[i] < d) i++;
-    const f = (d - lens[i - 1]) / Math.max(1e-6, lens[i] - lens[i - 1]);
-    return new V().lerpVectors(pts[i - 1], pts[i], f);
-  };
-  const start = 0.35 * s;
-  const dir = new V().subVectors(at(start + 1), at(start)).normalize();
-  const up = new V(0, 1, 0);
-  const side = new V().crossVectors(up, dir).normalize();
-  const nup = new V().crossVectors(dir, side).normalize();
-  const M = new THREE.Matrix4().makeBasis(side, nup, dir).setPosition(at(start).add(new V(0, 0.2 * s, 0)));
-  for (const g of list) out.push(g.applyMatrix4(M));
-  void face;
-  return out;
 }
 
 export { riseOf };

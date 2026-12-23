@@ -4,6 +4,7 @@ import { PartBuilder, box, lathe, mat4, rectProfile, sweepRect } from './util.js
 import { AM } from './materials.js';
 import { buildRoof } from './roof.js';
 import { dougongGeometry } from './dougong.js';
+import { stairs } from './stonework.js';
 
 const V = THREE.Vector3;
 
@@ -63,7 +64,7 @@ export function buildTower({ kind = 'bell', size = 7.5, tileColor = 'grey' } = {
   const red = AM.redWood();
   // 台基
   b.add(rectProfile([[0, 0], [0, ph * 0.8], [0.08, ph * 0.86], [0.08, ph]], s + 2, s + 2, { uvScale: 2 }), AM.stone());
-  for (let i = 0; i < 4; i++) b.add(box(2.6, ph / 4, 0.3 * (4 - i)), AM.stone(), mat4(0, (i + 0.5) * ph / 4, (s + 2) / 2 + 0.15 * (4 - i)));
+  stairs(b, { z: (s + 2) / 2, h: ph, w: 2.8 });
   // 下层：砖墙 + 券门（前后）
   const t = 0.9;
   const baseH = 1.2;
@@ -86,11 +87,7 @@ export function buildTower({ kind = 'bell', size = 7.5, tileColor = 'grey' } = {
   b.add(wallShape(s, h1, true), AM.redWall(), mat4(0, ph, -s / 2 + t / 2));
   b.add(wallShape(s, h1, false), AM.redWall(), mat4(0, ph, 0, 0, Math.PI / 2, 0).multiply(mat4(0, 0, s / 2 - t / 2)));
   b.add(wallShape(s, h1, false), AM.redWall(), mat4(0, ph, 0, 0, Math.PI / 2, 0).multiply(mat4(0, 0, -s / 2 + t / 2)));
-  // 下碱青砖（环绕一圈，带券门缺口近似：前后用带洞形状）
-  b.add(wallShape(s + 0.1, baseH, true), AM.brick(), mat4(0, ph, s / 2 - t / 2).multiply(mat4(0, 0, 0, 0, 0, 0, 1, 1, 1.12)));
-  b.add(wallShape(s + 0.1, baseH, true), AM.brick(), mat4(0, ph, -s / 2 + t / 2).multiply(mat4(0, 0, 0, 0, 0, 0, 1, 1, 1.12)));
-  b.add(box(t * 1.12, baseH, s + 0.1), AM.brick(), mat4(s / 2 - t / 2, ph + baseH / 2, 0));
-  b.add(box(t * 1.12, baseH, s + 0.1), AM.brick(), mat4(-s / 2 + t / 2, ph + baseH / 2, 0));
+  { const sg = (s - archW) / 2 + 0.05, bk = (L, D, x, z) => { const g = new THREE.BoxGeometry(L, baseH, D), uv = g.attributes.uv, n = g.attributes.normal; for (let i = 0; i < uv.count; i++) { const q = Math.abs(n.getX(i)) > 0.5 ? D : L; uv.setXY(i, uv.getX(i) * q / 3.2, uv.getY(i) * baseH / 1.6); } b.add(g, AM.brick(), mat4(x, ph + baseH / 2, z)); b.add(box(L + 0.05, 0.09, D + 0.05), AM.stone(), mat4(x, ph + baseH + 0.045, z)); }; for (const z of [s / 2 - t / 2, -s / 2 + t / 2]) for (const q of [-1, 1]) bk(sg, t * 1.12, q * (archW / 2 + sg / 2), z); for (const q of [-1, 1]) bk(t * 1.12, s - t, q * (s / 2 - t / 2), 0); }
   // 券脸石
   for (const sgn of [1, -1]) {
     const ring = new THREE.RingGeometry(archW / 2, archW / 2 + 0.22, 16, 1, 0, Math.PI);
@@ -101,7 +98,7 @@ export function buildTower({ kind = 'bell', size = 7.5, tileColor = 'grey' } = {
   // 腰檐下的叠涩砖檐 + 彩画带
   b.add(box(s + 0.4, 0.14, s + 0.4), AM.white(), mat4(0, ph + h1 + 0.07, 0));
   b.add(box(s + 0.7, 0.14, s + 0.7), AM.brick(), mat4(0, ph + h1 + 0.21, 0));
-  b.add(box(s + 0.9, 0.4, s + 0.9), AM.caihua('xuanzi'), mat4(0, ph + h1 + 0.48, 0));
+  for (const [x, z, r] of [[0, 1, 0], [0, -1, Math.PI], [1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2]]) for (const q of [-1, 1]) b.add(new THREE.BoxGeometry((s + 0.9) / 2, 0.4, 0.1), AM.caihua('xuanzi'), mat4(x * (s / 2 + 0.4), ph + h1 + 0.48, z * (s / 2 + 0.4), 0, r, 0).multiply(mat4(q * (s + 0.9) / 4, 0, 0)));
   const eaveY1 = ph + h1 + 0.95;
   // 上层：楼板 + 12 根柱 + 栏杆 + 额枋 + 斗拱
   const y2 = ph + h1 + 2.3; // 上层楼板
@@ -137,20 +134,10 @@ export function buildTower({ kind = 'bell', size = 7.5, tileColor = 'grey' } = {
   const beamH = 0.38;
   for (const [cx, cz, ry] of [[0, s2 / 2, 0], [0, -s2 / 2, 0], [s2 / 2, 0, Math.PI / 2], [-s2 / 2, 0, Math.PI / 2]]) b.add(box(s2, beamH, 0.3), AM.caihua('xuanzi'), mat4(cx, yTop - beamH / 2, cz, 0, ry, 0));
   b.add(box(s2 + 0.5, 0.12, s2 + 0.5), red, mat4(0, yTop + 0.06, 0));
-  b.add(box(s2 - 0.1, 0.9, s2 - 0.1), AM.redWall(), mat4(0, yTop + 0.55, 0)); // 斗拱间垫板
-  const dg = dougongGeometry({ tiers: 2 });
-  const dgH = 0.85, dgS = dgH / (dg.boundingBox.max.y - dg.boundingBox.min.y);
-  const dgMs = [];
-  for (const [sx, sz, ry] of [[0, 1, 0], [0, -1, Math.PI], [1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2]]) {
-    for (let k = -3; k <= 3; k++) {
-      const tpos = k * s2 / 6;
-      const x = sx ? sx * s2 / 2 : tpos, z = sz ? sz * s2 / 2 : tpos;
-      if (Math.abs(k) === 3) continue;
-      dgMs.push(mat4(x, yTop + 0.12, z, 0, ry, 0, dgS));
-    }
-  }
-  for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) dgMs.push(mat4(sx * s2 / 2, yTop + 0.12, sz * s2 / 2, 0, Math.atan2(sx, sz), 0, dgS));
-  b.inst(dg, AM.vcolor(), dgMs);
+  for (const [x, z, r] of [[0, 1, 0], [0, -1, Math.PI], [1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2]]) b.add(box(s2, 0.95, 0.08), AM.redWall(), mat4(x * s2 / 2, yTop + 0.55, z * s2 / 2, 0, r, 0)); b.add(box(s2, 0.06, s2), AM.board(), mat4(0, yTop + 0.95, 0));
+  const dgH = 0.85, DG = [dougongGeometry({ tiers: 2, variant: 0 }), dougongGeometry({ tiers: 2, variant: 1 })], dM = [[], []], cM = []; const nD = Math.round(s2 / (DG[0].userData.pitch * dgH));
+  for (const [sx, sz, ry] of [[0, 1, 0], [0, -1, Math.PI], [1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2]]) for (let k = 0; k <= nD; k++) { const q = -s2 / 2 + s2 * k / nD; dM[k % 2].push(mat4(sx ? sx * s2 / 2 : q, yTop + 0.12, sz ? sz * s2 / 2 : q, 0, ry, 0, dgH)); }
+  for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) cM.push(mat4(sx * s2 / 2, yTop + 0.12, sz * s2 / 2, 0, Math.atan2(sx, sz), 0, dgH, dgH, dgH * 1.35)); b.inst(DG[0], AM.vcolor(), [...dM[0], ...cM]); b.inst(DG[1], AM.vcolor(), dM[1]);
   const eaveY2 = yTop + 0.12 + dgH + 0.35;
   // 钟 / 鼓
   if (kind === 'bell') {

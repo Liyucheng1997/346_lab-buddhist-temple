@@ -1,25 +1,26 @@
 // 螺发：每一颗都是带螺旋纹的小螺壳，用 InstancedMesh 一次绘制上千颗。
 // 由 SDF 发层提供平滑的底面，颗粒本身用精确网格，既省三角面又能做出螺旋纹。
 import * as THREE from 'three';
+import { statueMaterials } from "../core/materials.js";
 
 let _geo = null;
 // 单位螺壳：底半径 1，高约 1.05，沿 +y 生长；螺旋沟 2.2 圈；底部顶点色压暗模拟缝隙遮蔽
-function snailGeometry(seg = 24, rings = 12) {
+function snailGeometry(seg = 14, rings = 9) {
   if (_geo) return _geo;
-  const turns = 2.2;
+  const turns = 2.6;
   const pos = [], col = [], idx = [];
   for (let j = 0; j <= rings; j++) {
     const u = j / rings;                         // 0 底 → 1 顶
-    const R = Math.pow(1 - Math.pow(u, 1.7), 0.62); // 圆顶略带尖
-    const Y = 1.02 * Math.sin(u * Math.PI * 0.5) * (0.82 + 0.18 * u);
+    const R = 1.04 * Math.pow(1 - Math.pow(u, 1.9), 0.6); // 圆顶略带尖
+    const Y = 1.18 * Math.pow(u, 0.86);
     for (let i = 0; i <= seg; i++) {
       const a = (i / seg) * Math.PI * 2;
       // 螺旋沟：沿 (a + 圈数·u) 的相位做内凹
       const ph = ((a / (Math.PI * 2) + turns * u) % 1 + 1) % 1;
-      const groove = 1 - 0.3 * Math.pow(Math.max(0, Math.cos((ph - 0.5) * Math.PI * 2)), 3) * Math.min(1, u * 5) * Math.min(1, (1 - u) * 3);
+      const groove = 1 - 0.26 * Math.pow(Math.max(0, Math.cos((ph - 0.5) * Math.PI * 2)), 3) * Math.min(1, u * 5) * Math.min(1, (1 - u) * 3);
       const r = R * groove;
       pos.push(Math.cos(a) * r, Y, Math.sin(a) * r);
-      const ao = 0.45 + 0.55 * Math.min(1, u * 2.2);
+      const ao = (0.3 + 0.7 * Math.min(1, u * 1.8)) * (0.45 + 0.55 * (groove - 0.74) / 0.26);
       col.push(ao, ao, ao);
     }
   }
@@ -38,7 +39,7 @@ function snailGeometry(seg = 24, rings = 12) {
 
 let _mat = null;
 export function curlMaterial() {
-  _mat ??= new THREE.MeshStandardMaterial({ color: 0x1f2f74, roughness: 0.6, metalness: 0.0, vertexColors: true });
+  _mat ??= statueMaterials().hair;
   return _mat;
 }
 

@@ -29,7 +29,7 @@ function wallSegment(b, a, c, height, t, tileMs, ridgeMs) {
     b.add(box(slab, 0.06, len), AM.tile('grey'), mm);
     void rot;
     // 小筒瓦实例：沿墙每 0.3m 一条，放在坡面上
-    const n = Math.floor(len / 0.3);
+    const n = Math.floor(len / 0.2);
     for (let i = 0; i < n; i++) {
       const p = new V().lerpVectors(a, c, (i + 0.5) / n);
       tileMs.push(new THREE.Matrix4().makeTranslation(p.x, height + 0.2 + capH / 2 + 0.04, p.z).multiply(new THREE.Matrix4().makeRotationY(rotY)).multiply(mat4(sgn * capW / 4, 0, 0, 0, 0, -sgn * slope)));
@@ -42,7 +42,7 @@ function wallSegment(b, a, c, height, t, tileMs, ridgeMs) {
 /**
  * 围墙：矩形 width×depth（中心原点），前墙（+z）留出 gap 宽的门洞（山门处）。
  */
-export function buildEnclosure({ width = 70, depth = 130, height = 3.2, thickness = 0.8, gap = 24, gapZ = null } = {}) {
+export function buildEnclosure({ width = 70, depth = 130, height = 3.2, thickness = 0.8, gap = 24, gapZ = null, backGap = 0 } = {}) {
   const g = new THREE.Group();
   g.name = '围墙';
   const b = new PartBuilder();
@@ -54,16 +54,16 @@ export function buildEnclosure({ width = 70, depth = 130, height = 3.2, thicknes
   seg(-hw, zF, -gap / 2, zF);
   seg(gap / 2, zF, hw, zF);
   seg(hw, zF, hw, -hd);
-  seg(hw, -hd, -hw, -hd);
+  if (backGap) { seg(hw, -hd, backGap / 2, -hd); seg(-backGap / 2, -hd, -hw, -hd); } else seg(hw, -hd, -hw, -hd);
   seg(-hw, -hd, -hw, zF);
   // 角柱（略高的方墩 + 小帽）
-  for (const [x, z] of [[-hw, zF], [hw, zF], [hw, -hd], [-hw, -hd], [-gap / 2, zF], [gap / 2, zF]]) {
+  for (const [x, z] of [[-hw, zF], [hw, zF], [hw, -hd], [-hw, -hd], [-gap / 2, zF], [gap / 2, zF], ...(backGap ? [[-backGap / 2, -hd], [backGap / 2, -hd]] : [])]) {
     b.add(box(thickness + 0.6, height + 0.5, thickness + 0.6), AM.redWall(), mat4(x, (height + 0.5) / 2, z));
     b.add(box(thickness + 0.9, 0.14, thickness + 0.9), AM.white(), mat4(x, height + 0.57, z));
     b.add(box(thickness + 0.5, 0.35, thickness + 0.5), AM.tile('grey'), mat4(x, height + 0.8, z));
     b.add(new THREE.SphereGeometry(0.2, 8, 6), AM.ridge('grey'), mat4(x, height + 1.05, z));
   }
-  const tube = new THREE.CylinderGeometry(0.07, 0.07, 0.45, 5, 1, true, 0, Math.PI);
+  const tube = new THREE.CylinderGeometry(0.066, 0.072, 0.98, 8, 1, false, 0, Math.PI);
   tube.rotateZ(Math.PI / 2); // 轴向 → x（横跨坡面）
   b.inst(tube, AM.tube('grey'), tileMs);
   b.inst(box(0.2, 0.12, 1), AM.ridge('grey'), ridgeMs);

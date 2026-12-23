@@ -1,86 +1,37 @@
-// Worker 池 + 将网格数据组装为 three.js 对象
+// Worker 池（缺少预烘焙文件时的后备：实时雕塑）+ 将网格数据组装为 three.js 对象
 import * as THREE from 'three';
 import { statueMaterials } from '../core/materials.js';
-import { buildProp } from './props.js';
-import { decalMaterial } from './faceDecal.js';
+import { buildCurls } from './curls.js';
 
 export class SculptPool {
   constructor(n = Math.max(2, Math.min(6, (navigator.hardwareConcurrency || 4) - 1))) {
-    this.workers = [];
-    this.queue = [];
-    this.pending = new Map();
-    this.idle = [];
-    this.seq = 0;
+    this.queue = []; this.pending = new Map(); this.idle = []; this.seq = 0; this.workers = [];
     for (let i = 0; i < n; i++) {
       const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-      w.onmessage = (e) => this._done(w, e.data);
-      w.onerror = (e) => { console.error('造像 Worker 出错', e.message); for (const [id, job] of this.pending) { job.reject(new Error(e.message || 'worker error')); this.pending.delete(id); } if (!this.idle.includes(w)) this.idle.push(w); };
-      this.workers.push(w);
-      this.idle.push(w);
+      w.onmessage = (e) => { this.idle.push(w); const j = this.pending.get(e.data.id); this.pending.delete(e.data.id); if (e.data.ok) j.resolve(e.data); else j.reject(new Error(e.data.error)); this._pump(); };
+      w.onerror = (e) => { console.error('造像 Worker 出错', e.message); for (const [id, j] of this.pending) { j.reject(new Error(e.message || 'worker error')); this.pending.delete(id); } if (!this.idle.includes(w)) this.idle.push(w); };
+      this.workers.push(w); this.idle.push(w);
     }
   }
-  _pump() {
-    while (this.idle.length && this.queue.length) {
-      const w = this.idle.pop();
-      const job = this.queue.shift();
-      w.postMessage({ id: job.id, type: job.type, params: job.params });
-    }
-  }
-  _done(w, data) {
-    this.idle.push(w);
-    const job = this.pending.get(data.id);
-    this.pending.delete(data.id);
-    if (data.ok) job.resolve(data); else { console.error(data.error); job.reject(new Error(data.error)); }
-    this._pump();
-  }
-  run(type, params) {
-    return new Promise((resolve, reject) => {
-      const id = ++this.seq;
-      const job = { id, type, params, resolve, reject };
-      this.pending.set(id, job);
-      this.queue.push(job);
-      this._pump();
-    });
-  }
+  _pump() { while (this.idle.length && this.queue.length) { const j = this.queue.shift(); this.idle.pop().postMessage({ id: j.id, type: j.type, params: j.params }); } }
+  run(type, params) { return new Promise((resolve, reject) => { const j = { id: ++this.seq, type, params, resolve, reject }; this.pending.set(j.id, j); this.queue.push(j); this._pump(); }); }
   dispose() { this.workers.forEach((w) => w.terminate()); }
 }
 
-const CLASS_ORDER = ['gold', 'paint', 'gloss', 'metal'];
-
-// 将 Worker 结果转为 Group（每个分块一个 Mesh，多材质分组）
+/** data: {meshes:[{cls,pos,nrm,col,idx}], props, height, name} → Group（每种材质一个 Mesh） */
 export function assembleStatue(data, opts = {}) {
-  const mats = statueMaterials();
-  const group = new THREE.Group();
-  const decalGold = data.decal ? decalMaterial(mats.gold, { skinLum: 0.5, ...data.decal }) : null;
-  for (const part of data.parts) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(part.positions, 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(part.normals, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(part.colors, 3));
-    const all = [];
-    const materials = [];
-    let start = 0;
-    for (const cls of CLASS_ORDER) {
-      const idx = part.groups[cls];
-      if (!idx) continue;
-      for (let i = 0; i < idx.length; i++) all.push(idx[i]);
-      g.addGroup(start, idx.length, materials.length);
-      materials.push(cls === 'gold' && decalGold && part.name.startsWith(data.decal.part) ? decalGold : mats[cls]);
-      start += idx.length;
-    }
-    if (!all.length) continue;
-    g.setIndex(new THREE.BufferAttribute(new Uint32Array(all), 1));
-    g.computeBoundingSphere();
-    const mesh = new THREE.Mesh(g, materials);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.name = part.name;
-    group.add(mesh);
+  const mats = statueMaterials(), group = new THREE.Group();
+  for (const m of data.meshes) {
+    const g = new THREE.BufferGeometry(), nv = m.pos.length / 3;
+    g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(m.nrm, m.nrm.length / nv, m.nrm instanceof Int16Array));
+    g.setAttribute('color', new THREE.BufferAttribute(m.col, m.col.length / nv, true));
+    g.setIndex(new THREE.BufferAttribute(m.idx, 1));
+    g.computeBoundingSphere(); g.computeBoundingBox();
+    const mesh = new THREE.Mesh(g, mats[m.cls] || mats.buddhaGold);
+    mesh.castShadow = mesh.receiveShadow = true; mesh.name = m.cls; group.add(mesh);
   }
-  for (const pr of data.props || []) {
-    const o = buildProp(pr);
-    if (o) group.add(o);
-  }
+  for (const p of data.props || []) if (p.type === 'curls') group.add(buildCurls(p));
   if (opts.scale) group.scale.setScalar(opts.scale);
   return group;
 }

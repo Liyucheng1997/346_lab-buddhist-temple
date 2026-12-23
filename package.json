@@ -1,13 +1,14 @@
 {
   "name": "buddhist-temple-3d",
   "private": true,
-  "version": "1.1.0",
+  "version": "2.0.0",
   "type": "module",
-  "description": "程序化建模的汉传佛教寺院（伽蓝七堂布局）",
+  "description": "云顶禅寺：完全由代码生成的汉传佛教寺院",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "bake": "node tools/bake.mjs"
   },
   "dependencies": {
     "three": "^0.186.1"

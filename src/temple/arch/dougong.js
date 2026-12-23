@@ -1,82 +1,48 @@
-// 斗拱：坐斗 + 翘/昂 + 拱 + 升，分层叠置。用顶点色（青绿金）合并为单一几何体，便于沿檐实例化。
+// 清式斗拱（以斗口为模数）：坐斗、翘、昂、蚂蚱头、正心/外拽/厢拱、三才升、拽枋。拱端卷杀、棱边倒角描金。
 import * as THREE from 'three';
-import { colorize, mergeColored, shadowed } from './util.js';
-import { AM } from './materials.js';
-
-const BLUE = 0x2c4f9c, GREEN = 0x2f7d5c, GOLD = 0xd9b24c, DARK = 0x1d3a6b;
+import { mergeGeometries } from './util.js';
+const PAL = { blue: 0x1d3f6b, green: 0x1c5a46, edge: 0xb59a68, gold: 0xd9a441, red: 0x74190e };
+const lin = (h) => new THREE.Color(h);
 const cache = new Map();
 
-/** 创建一块带色的盒子并放置 */
-function cbox(list, w, h, d, x, y, z, hex, rx = 0, ry = 0, rz = 0) {
-  const g = new THREE.BoxGeometry(w, h, d);
-  g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z));
-  list.push(colorize(g, hex));
+/** 倒角挤出并按面着色：斜棱为描边色 */
+function arm(shape, width, col, bevel = 0.09, endCol = null) {
+  const g = new THREE.ExtrudeGeometry(shape, { depth: width - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 1, curveSegments: 4 }); g.translate(0, 0, -(width - bevel * 2) / 2);
+  const p = g.attributes.position, n = p.count, c = new Float32Array(n * 3), a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(), base = lin(col), ed = lin(PAL.edge), ec = lin(endCol ?? col);
+  for (let i = 0; i < n; i += 3) { a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1).sub(a); d.fromBufferAttribute(p, i + 2).sub(a); b.cross(d).normalize(); const z = Math.abs(b.z); const q = z > 0.2 && z < 0.95 ? ed : Math.abs(b.x) > 0.8 ? ec : base; for (let k = 0; k < 3; k++) { c[(i + k) * 3] = q.r; c[(i + k) * 3 + 1] = q.g; c[(i + k) * 3 + 2] = q.b; } }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.deleteAttribute('uv'); return g;
 }
-
-/** 斗 / 升：上宽下窄的小方块（用截锥近似倒梯形） */
-function block(list, size, h, x, y, z, hex) {
-  const g = new THREE.CylinderGeometry(size * 0.72, size * 0.5, h, 4, 1);
-  g.rotateY(Math.PI / 4);
-  g.translate(x, y + h / 2, z);
-  list.push(colorize(g, hex));
+const gongShape = (L, h) => { const s = new THREE.Shape(), l = L / 2, r = Math.min(2.2, L * 0.24); s.moveTo(-l, h); s.lineTo(-l, h * 0.52); s.lineTo(-l + r * 0.12, h * 0.30); s.lineTo(-l + r * 0.36, h * 0.12); s.lineTo(-l + r * 0.72, 0.02); s.lineTo(-l + r, 0); s.lineTo(l - r, 0); s.lineTo(l - r * 0.72, 0.02); s.lineTo(l - r * 0.36, h * 0.12); s.lineTo(l - r * 0.12, h * 0.30); s.lineTo(l, h * 0.52); s.lineTo(l, h); s.closePath(); return s; };
+/** 昂：外端下垂如喙 */
+const angShape = (zi, zo, h, drop) => { const s = new THREE.Shape(); s.moveTo(-zi, h); s.lineTo(-zi, 0); s.lineTo(zo * 0.55, 0); s.quadraticCurveTo(zo * 0.9, -0.1, zo + 1.0, -drop * 0.75); s.lineTo(zo + 2.5, -drop - 0.5); s.lineTo(zo + 2.9, -drop + 0.2); s.lineTo(zo + 2.5, -drop * 0.35 + 0.3); s.quadraticCurveTo(zo + 1.2, h * 0.75, zo - 0.2, h); s.closePath(); return s; };
+/** 蚂蚱头 */
+const mazha = (zi, zo, h) => { const s = new THREE.Shape(); s.moveTo(-zi, h); s.lineTo(-zi, 0); s.lineTo(zo + 0.4, 0); s.lineTo(zo + 1.7, h * 0.30); s.lineTo(zo + 2.5, h * 0.55); s.lineTo(zo + 2.1, h * 0.98); s.lineTo(zo + 1.3, h * 0.80); s.lineTo(zo + 0.6, h); s.closePath(); return s; };
+function dou(w, h, x, y, z, col) { // 斗：耳、腰、欹（内凹）
+  const pr = [[0.5, 0], [0.545, 0.10], [0.60, 0.22], [0.70, 0.36], [0.707, 0.40], [0.707, 1.0]].map(([r, t]) => new THREE.Vector2(r * w, t * h)); pr.push(new THREE.Vector2(0.001, h)); let g = new THREE.LatheGeometry(pr, 4); g.rotateY(Math.PI / 4); g.translate(x, y, z); g = g.toNonIndexed(); g.computeVertexNormals(); g.deleteAttribute('uv');
+  const n = g.attributes.position.count, c = new Float32Array(n * 3), q = lin(col), e = lin(PAL.edge), P = g.attributes.position; for (let i = 0; i < n; i += 3) { const yy = (P.getY(i) + P.getY(i + 1) + P.getY(i + 2)) / 3 - y; const u = yy > h * 0.36 && yy < h * 0.40 ? e : q; for (let k = 0; k < 3; k++) { c[(i + k) * 3] = u.r; c[(i + k) * 3 + 1] = u.g; c[(i + k) * 3 + 2] = u.b; } } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g;
 }
+const bar = (L, h, w, y, z, col) => arm((() => { const s = new THREE.Shape(); s.moveTo(-L / 2, 0); s.lineTo(L / 2, 0); s.lineTo(L / 2, h); s.lineTo(-L / 2, h); s.closePath(); return s; })(), w, col, 0.08).translate(0, y, z);
 
 /**
- * 斗拱几何（归一化：总高 ≈ 1，正面朝 +z，出跳向 +z 为“外”）。
- * tiers: 2 → 三踩；3 → 五踩。底部坐斗底面位于 y=0。
+ * 归一化：底面 y=0、总高 1、外向 +z。tiers 2 三踩单昂 / 3 五踩单翘单昂 / 4 七踩单翘重昂。variant 0/1 青绿对调。
+ * userData.out：外拽距离（挑檐桁位置）；userData.k：斗口
  */
-export function dougongGeometry({ tiers = 2 } = {}) {
-  const key = 'dg' + tiers;
-  if (cache.has(key)) return cache.get(key);
-  const L = [];
-  const u = 1 / (0.33 + tiers * 0.3); // 归一化比例，使总高≈1
-  const armH = 0.15 * u, armW = 0.1 * u;
-  // 坐斗（大斗）
-  block(L, 0.42 * u, 0.24 * u, 0, 0, 0, GREEN);
-  let y = 0.26 * u;
-  for (let i = 0; i < tiers; i++) {
-    const out = 0.3 * u * (i + 1); // 出跳
-    const colA = i % 2 ? GREEN : BLUE;
-    // 翘/昂：沿 z 向外出挑（昂有斜向下的尖头）
-    const len = out * 2 + 0.25 * u;
-    cbox(L, armW, armH, len, 0, y + armH / 2, 0, colA);
-    if (i === tiers - 1) {
-      // 昂嘴：斜向下的楔形
-      const g = new THREE.BoxGeometry(armW, armH * 0.9, 0.5 * u);
-      g.applyMatrix4(new THREE.Matrix4().makeRotationX(-0.55).setPosition(0, y + armH * 0.2, len / 2 + 0.16 * u));
-      L.push(colorize(g, colA));
-      cbox(L, armW * 1.05, armH * 0.25, 0.12 * u, 0, y + armH * 0.05, len / 2 + 0.38 * u, GOLD, -0.55);
-    } else {
-      cbox(L, armW * 1.02, armH * 1.02, 0.06 * u, 0, y + armH / 2, len / 2 + 0.02 * u, GOLD); // 端头金饰
-      cbox(L, armW * 1.02, armH * 1.02, 0.06 * u, 0, y + armH / 2, -len / 2 - 0.02 * u, GOLD);
-    }
-    // 横拱：沿 x，随层数加长（瓜拱→万拱）
-    const gw = (0.7 + i * 0.3) * u;
-    cbox(L, gw, armH, armW, 0, y + armH / 2, 0, i % 2 ? BLUE : GREEN);
-    cbox(L, 0.06 * u, armH * 1.02, armW * 1.02, gw / 2 + 0.02 * u, y + armH / 2, 0, GOLD);
-    cbox(L, 0.06 * u, armH * 1.02, armW * 1.02, -gw / 2 - 0.02 * u, y + armH / 2, 0, GOLD);
-    // 出跳端上的横拱（外拽瓜拱）
-    cbox(L, 0.62 * u, armH, armW, 0, y + armH / 2, out, i % 2 ? BLUE : GREEN);
-    cbox(L, 0.62 * u, armH, armW, 0, y + armH / 2, -out, i % 2 ? BLUE : GREEN);
-    y += armH;
-    // 升：各拱端的小斗
-    for (const [x, z] of [[gw / 2 - 0.08 * u, 0], [-gw / 2 + 0.08 * u, 0], [0, out], [0, -out], [0.24 * u, out], [-0.24 * u, out], [0.24 * u, -out], [-0.24 * u, -out]]) block(L, 0.18 * u, 0.12 * u, x, y, z, GOLD);
-    block(L, 0.24 * u, 0.12 * u, 0, y, 0, GREEN);
-    y += 0.12 * u;
+export function dougongGeometry({ tiers = 2, variant = 0, bars = true } = {}) {
+  const key = `${tiers}|${variant}|${bars}`; if (cache.has(key)) return cache.get(key);
+  const A = variant ? PAL.green : PAL.blue, B = variant ? PAL.blue : PAL.green, L = [], steps = tiers - 1, W = 1.05;
+  const zarm = (sh, y) => L.push(arm(sh, W, A).rotateY(-Math.PI / 2).translate(0, y, 0)); // 形状 x → 世界 +z
+  const xarm = (len, h, y, z, c = A) => { L.push(arm(gongShape(len, h), W, c).translate(0, y, z)); for (const s of [-1, 1]) L.push(dou(1.32, 1.0, s * (len / 2 - 0.62), y + h - 0.05, z, B)); };
+  L.push(dou(3.1, 2.1, 0, 0, 0, B)); let y = 1.25;
+  xarm(6.2, 1.9, y, 0); const chi = (i) => { L.push(dou(1.5, 1.0, 0, y + 1.85, i * 3, B)); L.push(dou(1.4, 1.0, 0, y + 1.85, -i * 3, B)); };
+  // 逐跳
+  for (let i = 1; i <= steps; i++) {
+    const zo = i * 3; if (i === 1 && steps > 1) zarm(gongShape(zo * 2 + 1.4, 1.95), y); else zarm(angShape(zo + 0.7, zo + 0.7, 1.95, 1.7), y); chi(i);
+    y += 2.0; if (i === 1) xarm(9.2, 1.9, y, 0); for (let j = 1; j < i; j++) { xarm(9.2, 1.45, y + 0.4, j * 3); xarm(9.2, 1.45, y + 0.4, -j * 3); } for (const s of [1, -1]) xarm(i === steps ? 7.2 : 6.2, 1.45, y + 0.4, s * zo);
   }
-  // 顶部枋垫（承托挑檐桁）
-  cbox(L, 0.9 * u, 0.08 * u, armW * 1.4, 0, y + 0.04 * u, 0, DARK);
-  const g = mergeColored(L);
-  g.computeBoundingBox();
-  cache.set(key, g);
-  return g;
-}
-
-/** 返回单组斗拱 Mesh（预览 / 单独放置用） */
-export function buildDougong({ tiers = 2, height = 1 } = {}) {
-  const grp = new THREE.Group();
-  const m = shadowed(new THREE.Mesh(dougongGeometry({ tiers }), AM.vcolor()));
-  m.scale.setScalar(height);
-  grp.add(m);
-  return grp;
+  zarm(mazha(steps * 3 + 0.7, steps * 3, 1.95), y); y += 2.0;
+  if (bars) { L.push(bar(12.1, 1.9, 1.0, y - 0.15, 0, A)); for (let j = 1; j <= steps; j++) { L.push(bar(12.1, 1.5, 0.9, y, j * 3, j === steps ? B : A)); L.push(bar(12.1, 1.5, 0.9, y, -j * 3, A)); } }
+  zarm(gongShape(steps * 6 + 1.2, 1.5), y); y += 1.6;
+  const g = mergeGeometries(L.map((q) => (q.index ? q.toNonIndexed() : q)), false); g.scale(1 / y, 1 / y, 1 / y);
+  const nn = g.attributes.position.count; g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(nn * 2), 2)); g.computeBoundingBox(); g.boundingBox.min.y = 0; g.boundingBox.max.y = 1; g.computeBoundingSphere(); g.userData = { out: steps * 3 / y, k: 1 / y, pitch: 11.6 / y };
+  cache.set(key, g); return g;
 }

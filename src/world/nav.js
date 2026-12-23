@@ -1,0 +1,23 @@
+// 步行导航：由布局推导的地面高度与碰撞盒（不做网格射线，恒定开销）
+import { SITE } from './terrain.js';
+export function buildNav(temple) {
+  const F = [], R = [], W = []; const H = temple.halls, st = SITE.stair, pg = SITE.pagoda;
+  F.push([-44.6, 44.6, -70.2, 86.8, 0], [-3.3, 3.3, 86, 88.2, 0]); R.push([-3.3, 3.3, st.z0, st.z1, 'z', 0, st.y1]);
+  R.push([-2.4, 2.4, -82.3, -69.1, 'z', pg.y, 0]);
+  const hall = (h, bw, sw) => { const u = h.userData, z = h.z, s = u.span, fy = u.floorY, pw = s.platformW / 2, pd = s.platformD / 2; F.push([-pw, pw, z - pd, z + pd, fy]); const run = (y) => Math.max(2, Math.round(y / 0.15)) * 0.33; return { u, z, fy, pw, pd, run }; };
+  const wall = (x0, x1, z0, z1, y0 = -99, y1 = 99) => W.push([Math.min(x0, x1), Math.max(x0, x1), Math.min(z0, z1), Math.max(z0, z1), y0, y1]);
+  for (const k of ['tianwang', 'daxiong', 'cangjing']) { const h = hall(H[k]), { u, z } = h, xs = u.xs, n = xs.length - 1, m = (n - 1) / 2, zF = u.zs[0], zB = -zF, xR = xs[n], t = 0.45, op = k === 'daxiong' ? 1 : k === 'tianwang' ? 0 : -1;
+    if (k === 'daxiong') { const yd = 8, yh = 2.0, yw = 11.5; F.push([-yw, yw, z + h.pd - 0.2, z + h.pd + yd, yh]); R.push([-2.7, 2.7, z + h.pd + yd, z + h.pd + yd + h.run(yh), 'z', yh, 0]); for (const s of [-1, 1]) R.push([s > 0 ? yw : -yw - h.run(yh), s > 0 ? yw + h.run(yh) : -yw, z + h.pd + yd / 2 - 1.2, z + h.pd + yd / 2 + 1.2, 'x', s > 0 ? yh : 0, s > 0 ? 0 : yh]); } else R.push([-2.3, 2.3, z + h.pd, z + h.pd + h.run(u.floorY), 'z', u.floorY, 0]);
+    if (k !== 'cangjing') R.push([-2.3, 2.3, z - h.pd - h.run(u.floorY), z - h.pd, 'z', 0, u.floorY]);
+    wall(-xR, -xR, z + zB, z + zF); wall(xR, xR, z + zB, z + zF); if (k === 'cangjing') wall(-xR, xR, z + zB, z + zB); else { wall(-xR, xs[m], z + zB, z + zB); wall(xs[m + 1], xR, z + zB, z + zB); } if (op < 0) wall(-xR, xR, z + zF, z + zF); else { wall(-xR, xs[m - op], z + zF, z + zF); wall(xs[m + 1 + op], xR, z + zF, z + zF); } void t;
+    for (const x of xs) for (const q of [u.zs[1], u.zs[u.zs.length - 2]]) wall(x - 0.05, x + 0.05, z + q - 0.05, z + q + 0.05); }
+  { const u = H.daxiong.userData, z = H.daxiong.z, zb = z + u.innerRows.back, X = u.interior.xMax; wall(-8.2, 8.2, zb - 0.2, zb + 4.8); wall(-2.4, 2.4, zb - 2.2, zb); wall(-3, 3, zb + 6.8, zb + 8.0); wall(X - 1.9, X, z - 9, z + 8); wall(-X, -X + 1.9, z - 9, z + 8); }
+  { const u = H.tianwang.userData, z = H.tianwang.z, zb = z + u.innerRows.back; wall(-3.6, 3.6, zb - 0.2, zb + 3.1); wall(-1.2, 1.2, zb - 2.3, zb); wall(-1.7, 1.7, zb + 4.4, zb + 5.6); for (const q of [-1, 1]) for (const r of [-1, 1]) wall(q * 6.7, q * 10.6, z + r * 2.5, z + r * 5.9); }
+  // 山门券洞、围墙、钟鼓楼、配殿、廊、池、香炉、碑
+  F.push([-11, 11, 69, 75, 0.5]); for (const [a, c] of [[-10, -7.5], [-4.9, -2], [2, 4.9], [7.5, 10], [-7.5, -4.9], [4.9, 7.5]]) wall(a, c, 70.3, 73.7); for (const s of [-1, 1]) { wall(s * 10, s * 39.5, 72, 72); wall(s * 39.5, s * 39.5, -66, 72); wall(s * 2.7, s * 39.5, -66, -66); wall(s * 19.2, s * 26.8, 48.2, 55.8); wall(s * 23.5, s * 33.4, 13.2, 26.8); wall(s * 33.3, s * 39, 30, 46.5); wall(s * 33.3, s * 39, -58.5, 9.5); wall(s * 5.6, s * 18.8, 59, 66.2); wall(s * 10.7, s * 12.5, 26, 29.3); wall(s * 5.6, s * 7.2, 76.2, 78.6); wall(s * 11.4, s * 13.4, 80, 82); for (const x of [3.1, 7.4]) wall(s * x - 0.35, s * x + 0.35, 83, 86); for (const [x, z, r] of [[17.8, 30.4, 1.7], [20.5, 9.5, 1.7], [31.2, 63, 1.7], [21, -36, 1.7], [23.5, -9, 2], [27.5, 41.5, 2], [14.5, -60, 2]]) wall(s * x - r, s * x + r, z - r, z + r); } wall(-1.9, 1.9, 18.1, 21.9);
+  const disc = { x: pg.x, z: pg.z, r: pg.r - 1, y: pg.y }, core = 8.6;
+  const RAD = 0.36;
+  const ground = (x, z, y) => { let g = -1e9; for (const f of F) if (x >= f[0] && x <= f[1] && z >= f[2] && z <= f[3] && f[4] <= y + 0.62) g = Math.max(g, f[4]); for (const r of R) if (x >= r[0] && x <= r[1] && z >= r[2] && z <= r[3]) { const t = r[4] === 'z' ? (z - r[2]) / (r[3] - r[2]) : (x - r[0]) / (r[1] - r[0]), h = r[5] + (r[6] - r[5]) * t; if (h <= y + 0.75) g = Math.max(g, h); } const d = Math.hypot(x - disc.x, z - disc.z); if (d < disc.r && disc.y <= y + 0.62) { g = Math.max(g, disc.y); if (d < 15.4) { const k = d < 12.6 ? 2 : 1.1; const q = Math.abs(((Math.atan2(x - disc.x, z - disc.z) / (Math.PI / 2) + 4.5) % 1) - 0.5) * Math.PI / 2 * d; void q; if (disc.y + k <= y + 1.25) g = Math.max(g, disc.y + k); } } return g; };
+  const blocked = (x, z, y) => { for (const w of W) if (x > w[0] - RAD && x < w[1] + RAD && z > w[2] - RAD && z < w[3] + RAD) return true; if (Math.hypot(x - disc.x, z - disc.z) < core + RAD && y > 5) return true; return false; };
+  return { ground, blocked, start: [0, 0, 82] };
+}

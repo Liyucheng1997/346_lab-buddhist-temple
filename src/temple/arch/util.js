@@ -106,7 +106,7 @@ export function sweepRect(points, w, h, opt = {}) {
   const tan = new THREE.Vector3(), side = new THREE.Vector3(), nup = new THREE.Vector3();
   let dist = 0;
   const corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
-  const cn = [[-1, 0], [0, -1], [1, 0], [0, 1]]; // 每条边的法线（side, up）
+  const cn = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // 每条边的法线（side, up）
   for (let i = 0; i < n; i++) {
     const p = points[i];
     if (i > 0) dist += p.distanceTo(points[i - 1]);
@@ -287,3 +287,23 @@ export function mergeGroups(groups, name = 'merged') {
   out.name = name;
   return out;
 }
+
+/** 沿折线扫掠任意闭合截面（prof: [[横,竖],...] 逆时针），竖向保持朝上。用于脊、线脚、扶手 */
+export function sweepProfile(points, prof, { scale = 1, caps = true, uv = 1 } = {}) {
+  const n = points.length, m = prof.length, pos = [], uvs = [], idx = [], up = new THREE.Vector3(0, 1, 0), t = new THREE.Vector3(), s = new THREE.Vector3(), u = new THREE.Vector3(), V3 = THREE.Vector3;
+  const rings = []; let dist = 0; const D = [];
+  for (let i = 0; i < n; i++) {
+    if (i) dist += points[i].distanceTo(points[i - 1]); D.push(dist); t.subVectors(points[Math.min(n - 1, i + 1)], points[Math.max(0, i - 1)]).normalize(); s.crossVectors(t, up); if (s.lengthSq() < 1e-8) s.set(1, 0, 0); s.normalize(); u.crossVectors(s, t).normalize();
+    const k = typeof scale === 'function' ? scale(i / (n - 1)) : scale; rings.push(prof.map(([a, b]) => new V3().copy(points[i]).addScaledVector(s, a * k).addScaledVector(u, b * k)));
+  }
+  for (let j = 0; j < m; j++) { const j2 = (j + 1) % m, b = pos.length / 3; const pl = Math.hypot(prof[j2][0] - prof[j][0], prof[j2][1] - prof[j][1]); for (let i = 0; i < n; i++) { for (const [q, v] of [[rings[i][j], 0], [rings[i][j2], pl]]) { pos.push(q.x, q.y, q.z); uvs.push(D[i] * uv, v * uv); } } for (let i = 0; i < n - 1; i++) { const a = b + i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
+  if (caps) for (const e of [0, n - 1]) { const b = pos.length / 3; const tri = THREE.ShapeUtils.triangulateShape(prof.map(([x, y]) => new THREE.Vector2(x, y)), []); for (const q of rings[e]) { pos.push(q.x, q.y, q.z); uvs.push(0, 0); } for (const [a, c, d] of tri) e === 0 ? idx.push(b + a, b + c, b + d) : idx.push(b + a, b + d, b + c); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.setIndex(idx); g.computeVertexNormals();
+  // 朝向自检：若体积为负则翻面
+  let vol = 0; const P = pos; for (let i = 0; i < idx.length; i += 3) { const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3; vol += P[a] * (P[b + 1] * P[c + 2] - P[b + 2] * P[c + 1]) - P[a + 1] * (P[b] * P[c + 2] - P[b + 2] * P[c]) + P[a + 2] * (P[b] * P[c + 1] - P[b + 1] * P[c]); }
+  if (vol < 0) { for (let i = 0; i < idx.length; i += 3) { const x = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = x; } g.setIndex(idx); g.computeVertexNormals(); }
+  return g;
+}
+/** 已加载的瑞兽几何（beasts）：id → BufferGeometry | null */
+export const BEASTS = {};
+export function frameMat(pos, fwd, scale = 1, up = new THREE.Vector3(0, 1, 0)) { const z = fwd.clone().normalize(), x = new THREE.Vector3().crossVectors(up, z).normalize(), y = new THREE.Vector3().crossVectors(z, x); return new THREE.Matrix4().makeBasis(x.multiplyScalar(scale), y.multiplyScalar(scale), z.multiplyScalar(scale)).setPosition(pos); }

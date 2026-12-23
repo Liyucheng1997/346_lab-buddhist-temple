@@ -1,0 +1,31 @@
+// 空中点缀：绕峰翱翔的鹤群；入夜从山门广场升起的孔明灯
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { G } from '../engine/globals.js';
+import { rng } from './trees.js';
+const V = THREE.Vector3;
+
+function craneGeo() { // 头朝 +z，翼展约 2.3
+  const W = [0.86, 0.85, 0.82], K = [0.025, 0.025, 0.03], L = [];
+  const paint = (g, f) => { const P = g.attributes.position, c = new Float32Array(P.count * 3); for (let i = 0; i < P.count; i++) c.set(f(P.getX(i), P.getY(i), P.getZ(i)), i * 3); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g; };
+  L.push(paint(new THREE.SphereGeometry(0.13, 12, 8).scale(0.85, 0.8, 2.5), () => W)); L.push(paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new V(0, 0.02, 0.26), new V(0, 0.07, 0.48), new V(0, 0.06, 0.72), new V(0, 0.08, 0.92)]), 10, 0.034, 7), (x, y, z) => (z > 0.42 && z < 0.86 ? K : W))); L.push(paint(new THREE.SphereGeometry(0.05, 10, 8).scale(1, 0.95, 1.35).translate(0, 0.085, 0.95), (x, y, z) => (y > 0.108 ? [0.62, 0.03, 0.02] : W))); L.push(paint(new THREE.ConeGeometry(0.018, 0.2, 6).rotateX(Math.PI / 2).translate(0, 0.08, 1.10), () => [0.25, 0.24, 0.16])); for (const s of [-1, 1]) L.push(paint(new THREE.CylinderGeometry(0.010, 0.008, 0.62, 5).rotateX(Math.PI / 2 - 0.04).translate(s * 0.035, -0.02, -0.55), () => K));
+  const nx = 16, nz = 5; for (const s of [-1, 1]) { const p = [], c = [], id = []; for (let i = 0; i <= nx; i++) { const u = i / nx, ch = 0.36 * (1 - 0.35 * u) * (u > 0.72 ? 1 - Math.pow((u - 0.72) / 0.28, 2) * 0.82 : 1), le = 0.16 + 0.10 * Math.sin(u * 2.4) - 0.36 * Math.pow(u, 2.2); for (let j = 0; j <= nz; j++) { const v = j / nz, fr = v === 1 ? 0.03 * (i % 2) : 0; p.push(s * (0.06 + u * 1.12), 0.05 + 0.045 * Math.sin(v * 3.14) * (1 - u * 0.6), le - ch * v - fr); c.push(...(v > 0.62 && u > 0.05 && u < 0.62 ? K : W)); } } for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const a = i * (nz + 1) + j, b = a + 1, d = a + nz + 1, e = d + 1; s > 0 ? id.push(a, d, b, b, d, e) : id.push(a, b, d, b, e, d); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setIndex(id); g.computeVertexNormals(); L.push(g.toNonIndexed()); }
+  return mergeGeometries(L);
+}
+export class Cranes {
+  constructor(n = 11) {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }); const g = craneGeo(), r = rng(12), ph = new Float32Array(n); for (let i = 0; i < n; i++) ph[i] = r() * 6.28; g.setAttribute('aP', new THREE.InstancedBufferAttribute(ph, 1));
+    m.onBeforeCompile = (sh) => { sh.uniforms.gTime = G.gTime; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aP; uniform float gTime;').replace('#include <begin_vertex>', `#include <begin_vertex>
+{ float s = max(abs(position.x) - 0.06, 0.0); float gl = smoothstep(-0.2, 0.7, sin(gTime * 0.33 + aP)); float a = sin(gTime * 5.2 + aP * 3.0) * 0.62 * gl + 0.10; float b = sin(gTime * 5.2 + aP * 3.0 - 0.9) * 0.45 * gl; float ang = a + b * smoothstep(0.3, 1.0, s); transformed.y += sin(ang) * s; transformed.x = sign(position.x) * (min(abs(position.x), 0.06) + cos(ang) * s); }`); }; m.customProgramCacheKey = () => 'crane';
+    this.mesh = new THREE.InstancedMesh(g, m, n); this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.n = n; this.off = Array.from({ length: n }, (_, i) => { const s = i % 2 ? 1 : -1, k = Math.ceil(i / 2); return [s * k * 2.7 + (r() - 0.5), (r() - 0.5) * 1.4, -k * 2.3 + (r() - 0.5)]; }); this.M = new THREE.Matrix4(); this.a = new V(); this.b = new V();
+  }
+  path(t, o) { const a = t * 0.045; return o.set(Math.sin(a) * (92 + 26 * Math.sin(a * 0.7)), 36 + 11 * Math.sin(a * 1.7), -8 + Math.cos(a) * (112 + 22 * Math.cos(a * 0.6))); }
+  update(t, night) { this.mesh.visible = night < 0.5; if (!this.mesh.visible) return; const { a, b, M } = this; this.path(t, a); this.path(t + 0.6, b); const f = b.clone().sub(a).normalize(), up = new V(0, 1, 0), x = new V().crossVectors(up, f).normalize(); up.crossVectors(f, x).addScaledVector(x, 0.22).normalize(); x.crossVectors(up, f).normalize(); for (let i = 0; i < this.n; i++) { const [p, q, s] = this.off[i]; const w = 0.5 * Math.sin(t * 0.4 + i * 1.9); M.makeBasis(x, up, f).setPosition(a.x + x.x * p + f.x * s, a.y + q + w + x.y * p, a.z + x.z * p + f.z * s); this.mesh.setMatrixAt(i, M); } this.mesh.instanceMatrix.needsUpdate = true; }
+}
+/** 孔明灯：下方有火、纸罩透光，乘风缓升 */
+export function skyLanterns(n = 90) {
+  const g = new THREE.LatheGeometry([[0.24, 0], [0.33, 0.22], [0.38, 0.5], [0.34, 0.74], [0.18, 0.90], [0, 0.94]].map(([a, y]) => new THREE.Vector2(a, y)), 14), r = rng(33), s = new Float32Array(n * 4); for (let i = 0; i < n * 4; i++) s[i] = r(); g.setAttribute('aS', new THREE.InstancedBufferAttribute(s, 4)); const m = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, { gTime: G.gTime, gNight: G.gNight }); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aS; uniform float gTime, gNight; varying float vY, vK;').replace('#include <begin_vertex>', `
+float t = fract(gTime * 0.0072 * (0.7 + aS.x * 0.6) + aS.y); float on = smoothstep(0.75, 0.95, gNight) * smoothstep(0.0, 0.02, t) * (1.0 - smoothstep(0.75, 1.0, t)); vY = position.y; vK = on * (0.82 + 0.18 * sin(gTime * 6.0 + aS.z * 40.0)); vec3 transformed = position * (0.95 + aS.w * 0.4) * step(0.001, on);
+transformed.xz += (vec2(aS.z, aS.w) - 0.5) * vec2(58.0, 26.0) * (0.35 + t * 2.2) + vec2(sin(gTime * 0.21 + aS.x * 9.0), cos(gTime * 0.17 + aS.y * 9.0)) * 2.2 * (0.2 + t * 3.0) + vec2(-46.0, 20.0) * t * t; transformed.y += 1.5 + t * 105.0; transformed.z += 66.0;`); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vY, vK;').replace('#include <color_fragment>', 'diffuseColor.rgb = mix(vec3(3.4, 1.45, 0.32), vec3(0.95, 0.24, 0.05), smoothstep(0.0, 0.85, vY)) * vK;'); }; m.customProgramCacheKey = () => 'skyl'; const o = new THREE.InstancedMesh(g, m, n); o.frustumCulled = false; for (let i = 0; i < n; i++) o.setMatrixAt(i, new THREE.Matrix4()); return o;
+}

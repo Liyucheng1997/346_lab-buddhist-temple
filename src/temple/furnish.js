@@ -1,137 +1,56 @@
-// 殿内陈设：按伽蓝规制在各殿安放造像、佛坛、供桌、灯烛。
+// 殿内陈设：须弥佛坛、扇面墙、幢幡欢门、长明灯、蒲团、烛火，并安放全部造像
 import * as THREE from 'three';
 import { loadStatue } from '../sculpt/load.js';
 import { lotusThrone, mandorla } from './throne.js';
 import { buddhaMandorla } from './mandorla.js';
-import { M } from '../core/materials.js';
+import { PartBuilder, box, lathe, mat4, rectProfile } from './arch/util.js';
+import { AM } from './arch/materials.js';
+const V = THREE.Vector3;
+const SIZES = { maitreya: 2.35, weituo: 2.7, king: 3.75, buddha: 3.3, monk: 2.35, kasyapa: 2.35, ananda: 2.35, guanyin: 3.3, arhat: 1.62 };
 
-// 真实尺寸（米）：造像局部高度 → 目标高度
-const SIZES = {
-  maitreya: 2.3, weituo: 3.0, king: 4.4, buddha: 3.3, monk: 2.3, guanyin: 3.6, arhat: 1.6,
-};
-
-function interiorOf(hall) {
-  // hall.userData 中的范围为殿堂局部坐标（殿中心为原点），这里换算为世界坐标
-  const u = hall?.userData || {};
-  const box = u.interior || {};
-  const z0 = hall?.z ?? 0;
-  const xMin = box.xMin ?? -10, xMax = box.xMax ?? 10, zMin = (box.zMin ?? -6) + z0, zMax = (box.zMax ?? 6) + z0;
-  return { floorY: u.floorY ?? 0, xMin, xMax, zMin, zMax, cx: (xMin + xMax) / 2, cz: (zMin + zMax) / 2 };
+/** 木质须弥佛坛：朱漆、金线、仰覆莲、开光嵌板 */
+function altar(b, { x = 0, y = 0, z = 0, w, d, h }) {
+  const s = h, red = AM.redWood(), G = AM.gold(); b.add(rectProfile([[0, 0], [0, 0.12 * s], [0.03, 0.15 * s], [0.10, 0.26 * s], [0.13, 0.28 * s], [0.13, 0.66 * s], [0.10, 0.68 * s], [0.03, 0.80 * s], [-0.03, 0.83 * s], [-0.03, 0.96 * s], [0, s]], w, d, { top: true }), red, mat4(x, y, z));
+  for (const [q, o] of [[0.135, 0.02], [0.285, -0.11], [0.655, -0.11], [0.82, 0.04], [0.965, 0.04]]) for (const [L, D, X, Z] of [[w + 2 * o + 0.02, 0.025, 0, d / 2 + o], [w + 2 * o + 0.02, 0.025, 0, -d / 2 - o], [0.025, d + 2 * o, w / 2 + o, 0], [0.025, d + 2 * o, -w / 2 - o, 0]]) b.add(box(L, 0.022, D), G, mat4(x + X, y + q * s, z + Z));
+  const pet = new THREE.SphereGeometry(0.5, 10, 8), pm = [], pn = [], bw = 0.17; for (const [len, ax, f, sg, ry] of [[w, 0, d / 2, 1, 0], [w, 0, -d / 2, -1, Math.PI], [d, 1, w / 2, 1, Math.PI / 2], [d, 1, -w / 2, -1, -Math.PI / 2]]) { const n = Math.round(len / bw); for (let i = 0; i < n; i++) { const t = -len / 2 + (i + 0.5) * len / n; for (const [q, r] of [[0.735, 0.35], [0.21, -0.35]]) (i % 2 ? pm : pn).push(mat4(x + (ax ? f - sg * 0.055 : t), y + q * s, z + (ax ? t : f - sg * 0.055), 0, ry, 0).multiply(mat4(0, 0, 0, r, 0, 0, len / n * 0.98, 0.15 * s, 0.07))); }
+    const m = Math.max(1, Math.round(len / 1.15)); for (let i = 0; i < m; i++) { const t = -len / 2 + (i + 0.5) * len / m, M = mat4(x + (ax ? f - sg * 0.13 : t), y + 0.47 * s, z + (ax ? t : f - sg * 0.13), 0, ry, 0); b.add(box(len / m * 0.80, 0.27 * s, 0.02), AM.brocade('#6d150e'), M); for (const [a, c, X, Y] of [[len / m * 0.82, 0.02, 0, 0.14 * s], [len / m * 0.82, 0.02, 0, -0.14 * s], [0.02, 0.28 * s, len / m * 0.41, 0], [0.02, 0.28 * s, -len / m * 0.41, 0]]) b.add(box(a, c, 0.035), G, M.clone().multiply(mat4(X, Y, 0.005))); } }
+  b.inst(pet, G, pm); b.inst(pet, AM.caihuaRed(), pn); return y + s;
 }
+/** 扇面墙：佛坛背后的屏壁，前后贴金团龙 */
+function screenWall(b, { z, w, h, y }) { b.add(box(w, h, 0.32), AM.redWall(), mat4(0, y + h / 2, z)); b.add(box(w + 0.2, 0.35, 0.5), AM.redWood(), mat4(0, y + 0.17, z)); b.add(box(w + 0.2, 0.22, 0.44), AM.gold(), mat4(0, y + h, z)); const n = Math.round(w / 3.1); for (const s of [1, -1]) for (let i = 0; i < n; i++) { const x = -w / 2 + (i + 0.5) * w / n; b.add(new THREE.PlaneGeometry(w / n - 0.3, h - 1.1), AM.dragonScreen(), mat4(x, y + h / 2 + 0.1, z + s * 0.17, 0, s > 0 ? 0 : Math.PI, 0)); for (const [a, c, X, Y] of [[w / n - 0.24, 0.07, 0, (h - 1.1) / 2], [w / n - 0.24, 0.07, 0, -(h - 1.1) / 2], [0.07, h - 1.03, (w / n - 0.3) / 2, 0], [0.07, h - 1.03, -(w / n - 0.3) / 2, 0]]) b.add(box(a, c, 0.06), AM.gold(), mat4(x + X * s, y + h / 2 + 0.1 + Y, z + s * 0.18)); } }
+/** 幢：层叠丝幢 */
+function chuang(b, x, y, z, L = 3.4) { const cols = ['#8a5a14', '#6d150e', '#1f4a3a', '#8a5a14'], n = 4, h = L / n; b.add(lathe([[0, 0.1], [0.34, 0.0], [0.42, -0.10], [0.40, -0.16], [0, -0.16]].map(([a, c]) => [a, c]), 24), AM.gold(), mat4(x, y, z)); for (let i = 0; i < n; i++) { const g = new THREE.CylinderGeometry(0.33, 0.35, h * 0.92, 32, 4, true), P = g.attributes.position; for (let k = 0; k < P.count; k++) { const a = Math.atan2(P.getZ(k), P.getX(k)), f = 1 + 0.07 * Math.sin(a * 12); P.setX(k, P.getX(k) * f); P.setZ(k, P.getZ(k) * f); } const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 2, uv.getY(k) * 0.8); g.computeVertexNormals(); b.add(g, AM.brocade(cols[i]), mat4(x, y - 0.16 - h * (i + 0.5), z)); b.add(new THREE.TorusGeometry(0.36, 0.022, 8, 36).rotateX(Math.PI / 2), AM.gold(), mat4(x, y - 0.16 - h * i - 0.02, z)); } const t = new THREE.CylinderGeometry(0.012, 0.02, 0.34, 6), m = []; for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283; m.push(mat4(x + Math.cos(a) * 0.34, y - 0.16 - L - 0.12, z + Math.sin(a) * 0.34)); } b.inst(t, AM.gold(), m); }
+/** 欢门帷幔 */
+function valance(b, z, y, w, n) { for (let i = 0; i < n; i++) { const W = w / n, g = new THREE.PlaneGeometry(W, 1.15, 24, 8), P = g.attributes.position; for (let k = 0; k < P.count; k++) { const u = P.getX(k) / W + 0.5, v = 0.5 - P.getY(k) / 1.15; const sag = 0.40 + 0.60 * Math.pow(Math.abs(u * 2 - 1), 1.7); P.setY(k, 0.575 - v * 1.15 * sag); P.setZ(k, Math.sin(u * 30) * 0.045 * v + Math.sin(u * 3.14) * v * 0.10); } { const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, P.getX(k) * 0.9, P.getY(k) * 0.9); } g.computeVertexNormals(); b.add(g, AM.brocade(i % 2 ? '#6d150e' : '#5a3a10'), mat4(-w / 2 + (i + 0.5) * W, y - 0.57, z)); } b.add(box(w, 0.09, 0.09), AM.gold(), mat4(0, y + 0.02, z)); }
+function lamp(b, F, x, y, z, top) { b.add(new THREE.CylinderGeometry(0.008, 0.008, top - y, 5), AM.darkBronze(), mat4(x, (y + top) / 2 + 0.3, z)); b.add(lathe([[0, -0.2], [0.05, -0.17], [0.03, -0.12], [0.12, -0.06], [0.25, 0.04], [0.28, 0.12], [0.26, 0.13], [0.2, 0.06], [0, 0.03]], 28), AM.gold(), mat4(x, y, z)); for (let k = 0; k < 3; k++) { const a = k * 2.094; b.add(new THREE.CylinderGeometry(0.006, 0.006, 0.42, 4), AM.gold(), mat4(x + Math.cos(a) * 0.13, y + 0.31, z + Math.sin(a) * 0.13, -Math.sin(a) * 0.62, 0, Math.cos(a) * 0.62)); } F.push([x, y + 0.14, z, 1.5]); }
+const cushions = (b, list) => { const g = lathe([[0, 0.17], [0.26, 0.16], [0.34, 0.12], [0.36, 0.07], [0.33, 0.01], [0, 0]], 28), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3, uv.getY(i)); b.inst(g, AM.brocade('#4a2a0e'), list.map(([x, y, z]) => mat4(x, y, z))); };
+function bigCandle(b, F, x, y, z, h = 1.0) { b.add(lathe([[0, 0], [0.2, 0], [0.2, 0.03], [0.07, 0.10], [0.045, 0.2], [0.075, 0.27], [0.045, 0.34], [0.16, 0.42], [0.17, 0.46], [0, 0.46]], 24), AM.gold(), mat4(x, y, z)); b.add(new THREE.CylinderGeometry(0.06, 0.065, h, 20), AM.candle(), mat4(x, y + 0.46 + h / 2, z)); F.push([x, y + 0.46 + h + 0.015, z, 1.7]); }
 
-// 佛坛（须弥座式高台）
-function altarPlatform(w, d, h) {
-  const g = new THREE.Group();
-  const red = M.lacquerRed(), gold = M.gold();
-  const steps = [[1, 0.25], [0.93, 0.15], [0.9, 0.35], [0.95, 0.15], [1, 0.1]];
-  let y = 0;
-  for (const [s, hf] of steps) {
-    const hh = h * hf;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w * s, hh, d * s), red);
-    m.position.y = y + hh / 2; m.castShadow = m.receiveShadow = true; g.add(m);
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(w * s + 0.04, 0.03, d * s + 0.04), gold);
-    trim.position.y = y + hh; g.add(trim);
-    y += hh;
-  }
-  g.userData.top = y;
-  return g;
+/** 火苗：实例化的水滴，顶点着色器摇曳 */
+function flames(list) { const pr = [[0, 0], [0.013, 0.008], [0.019, 0.026], [0.016, 0.052], [0.008, 0.083], [0, 0.112]].map(([a, y]) => new THREE.Vector2(a, y)), g = new THREE.LatheGeometry(pr, 10), m = new THREE.MeshBasicMaterial({ color: 0xffffff }); m.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float gTime; varying float vH;').replace('#include <begin_vertex>', `#include <begin_vertex>
+vH = position.y / 0.112; { vec3 o = instanceMatrix[3].xyz; float p = o.x * 5.1 + o.z * 3.7; float k = vH * vH; transformed.x += k * 0.012 * (sin(gTime * 5.3 + p) + 0.5 * sin(gTime * 11.0 + p * 2.0)); transformed.z += k * 0.010 * sin(gTime * 6.1 + p * 1.7); transformed.y *= 1.0 + 0.10 * sin(gTime * 9.0 + p); }`); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;').replace('#include <color_fragment>', 'diffuseColor.rgb = mix(mix(vec3(0.5, 0.9, 2.4), vec3(14.0, 7.6, 2.4), smoothstep(0.0, 0.28, vH)), vec3(9.0, 2.8, 0.45), smoothstep(0.45, 1.0, vH));'); }; m.customProgramCacheKey = () => 'flame'; const im = new THREE.InstancedMesh(g, m, list.length); list.forEach(([x, y, z, s = 1], i) => im.setMatrixAt(i, mat4(x, y, z, 0, 0, 0, s))); im.frustumCulled = false; return im; }
+
+export async function furnishTemple(scene, temple, { onProgress, onStatue } = {}) {
+  const { halls } = temple, b = new PartBuilder(), F = [], jobs = [], anchors = temple.lights, spots = temple.spots = {}; let done = 0; const statues = temple.statues = new THREE.Group(); statues.name = '造像'; scene.add(statues);
+  const fast = new URLSearchParams(location.search).has('fast'); const baked = async (id) => { if (!fast) return; const r = await fetch(import.meta.env.BASE_URL + 'statues/' + id + '.bin', { method: 'HEAD' }); if (!r.ok || new Date(r.headers.get('last-modified')) < new Date('2026-12-01') || (r.headers.get('content-type') || '').includes('html')) throw 'skip'; };
+  const place = (id, fn) => jobs.push(baked(id).then(() => loadStatue(id)).then((g) => { const h = g.userData.statue.height, kind = id.replace(/_.*/, ''); g.scale.setScalar((SIZES[kind] || 2.4) / h); fn(g); statues.add(g); onStatue?.(g); }).catch((e) => { if (e !== 'skip') console.error(id, e); }).finally(() => onProgress?.(++done / 30)));
+  // ============ 天王殿 ============
+  { const H = halls.tianwang, u = H.userData, fy = u.floorY, zc = H.z, zb = zc + u.innerRows.back, sw = u.xs[3] - u.xs[2]; screenWall(b, { z: zb, w: sw + 2.4, h: 4.5, y: fy });
+    const az = zb + 1.75, t = altar(b, { y: fy, z: az, w: 4.0, d: 2.7, h: 1.05 }); place('maitreya', (g) => g.position.set(0, t, az + 0.05)); const bk = mandorla(1.75, 2.5, { headY: 0.35 }); bk.scale.setScalar(1.55); bk.position.set(0, t + 1.35, az - 1.12); statues.add(bk); for (const s of [-1, 1]) bigCandle(b, F, s * 1.65, t, az + 0.95, 0.5); spots.maitreya = [0, t + 1.3, az];
+    const wz = zb - 1.35, t2 = altar(b, { y: fy, z: wz, w: 2.3, d: 1.8, h: 0.85 }); place('weituo', (g) => { g.position.set(0, t2, wz); g.rotation.y = Math.PI; }); for (const s of [-1, 1]) bigCandle(b, F, s * 0.92, t2, wz - 0.6, 0.35);
+    const kx = 8.35; for (const [id, s, z] of [['king_east', 1, zc + 3.95], ['king_south', 1, zc - 3.95], ['king_west', -1, zc + 3.95], ['king_north', -1, zc - 3.95]]) { const t3 = altar(b, { x: s * kx, y: fy, z, w: 2.9, d: 2.7, h: 0.62 }); place(id, (g) => { g.position.set(s * kx, t3, z); g.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2; }); bigCandle(b, F, s * (kx - 1.75), fy, z - 1.15 * Math.sign(z - zc), 0.55); }
+    valance(b, zc + u.innerRows.front - 0.1, u.interior.yMax - 0.75, sw - 0.6, 3); for (const s of [-1, 1]) chuang(b, s * 2.35, u.interior.yMax - 0.75, az + 1.2, 1.9); cushions(b, [[-0.9, fy, az + 3.2], [0, fy, az + 3.2], [0.9, fy, az + 3.2]]); anchors.push([0, fy + 2.8, az + 2.6, 40], [kx - 2.7, fy + 2.5, zc + 3.4, 40], [-kx + 2.7, fy + 2.5, zc + 3.4, 40], [kx - 2.7, fy + 2.5, zc - 3.4, 40], [-kx + 2.7, fy + 2.5, zc - 3.4, 40], [0.6, fy + 2.7, wz - 1.7, 34]); }
+  // ============ 大雄宝殿 ============
+  { const H = halls.daxiong, u = H.userData, fy = u.floorY, zc = H.z, zb = zc + u.innerRows.back, zf = zc + u.innerRows.front, ix = u.xs[u.xs.length - 3]; screenWall(b, { z: zb, w: ix * 2 + 1.2, h: 5.0, y: fy });
+    const az = zb + 2.6, t = altar(b, { y: fy, z: az, w: 16.2, d: 4.5, h: 1.05 }); for (const [id, x] of [['buddha_bhaisajya', 5.25], ['buddha_sakyamuni', 0], ['buddha_amitabha', -5.25]]) { const th = lotusThrone(0.95), k = 1.5; th.scale.setScalar(k); th.position.set(x, t, az - 0.2); statues.add(th); const y = t + th.userData.top * k; place(id, (g) => { g.position.set(x, y, az - 0.2); const m = buddhaMandorla(); m.scale.copy(g.scale); m.position.copy(g.position); statues.add(m); }); bigCandle(b, F, x - 1.55, t, az + 1.75, 0.55); bigCandle(b, F, x + 1.55, t, az + 1.75, 0.55); }
+    spots.buddha = [0, t + 1.05 + 2.4, az]; place('kasyapa', (g) => { g.position.set(-2.55, t, az + 0.9); g.rotation.y = 0.30; }); place('ananda', (g) => { g.position.set(2.55, t, az + 0.9); g.rotation.y = -0.30; });
+    const n = 9, wx = u.interior.xMax - 0.95, z0 = u.interior.zMin + zc + 0.9, z1 = u.interior.zMax + zc - 1.4; for (const s of [1, -1]) altar(b, { x: s * wx, y: fy, z: (z0 + z1) / 2, w: 1.7, d: z1 - z0 + 1.0, h: 0.95 }); for (let i = 0; i < 18; i++) { const s = i < n ? 1 : -1, z = z1 - ((i % n) + 0.5) * (z1 - z0) / n; place('arhat_' + (i + 1), (g) => { g.position.set(s * wx, fy + 0.95, z); g.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2; }); if (i % 2 === 0) bigCandle(b, F, s * (wx - 1.35), fy, z - (z1 - z0) / n / 2, 0.45); }
+    const gz = zb - 1.28, t4 = altar(b, { y: fy, z: gz, w: 4.6, d: 2.0, h: 0.8 }); place('guanyin', (g) => { g.position.set(0, t4, gz); g.rotation.y = Math.PI; }); for (const s of [-1, 1]) bigCandle(b, F, s * 1.95, t4, gz - 0.7, 0.4);
+    valance(b, zf - 0.12, u.interior.yMax - 0.75, ix * 2 - 0.6, 7); for (const x of [-10.2, -4.2, 4.2, 10.2]) chuang(b, x, u.interior.yMaxInner - 0.5, az + 3.7, Math.abs(x) > 5 ? 3.2 : 2.2); for (const x of [-7.9, -2.62, 2.62, 7.9]) lamp(b, F, x, fy + 3.5, az + 3.0, u.interior.yMaxInner);
+    const cs = []; for (let i = -4; i <= 4; i++) for (let j = 0; j < 4; j++) if (i) cs.push([i * 1.15, fy, zf - 0.4 + j * 1.1 + 0.6]); cs.push([0, fy, zf - 0.4]); cushions(b, cs);
+    anchors.push([0, t + 2.9, az + 3.6, 46], [5.3, t + 2.7, az + 3.4, 34], [-5.3, t + 2.7, az + 3.4, 34], [wx - 2.4, fy + 2.3, zc + 4.5, 40], [-wx + 2.4, fy + 2.3, zc + 4.5, 40], [wx - 2.4, fy + 2.3, zc - 4, 40], [-wx + 2.4, fy + 2.3, zc - 4, 40], [0.7, fy + 3.3, gz - 2.0, 40]); }
+  // 供桌与烛台上的火苗
+  for (const key of ['tianwang', 'daxiong']) { const H = halls[key], a = H.altar, fy = H.userData.floorY; for (const s of [-1, 1]) { F.push([s * a.width * 0.2, fy + 0.95 + 0.52, a.z, 0.8]); F.push([s * (a.width / 2 + 0.7), fy + 1.35 + 0.45, a.z + 0.4, 1.2]); } }
+  const g = b.build(); g.name = '陈设'; scene.add(g); const fl = flames(F); scene.add(fl); await Promise.all(jobs); return { flames: F };
 }
-
-// 蜡烛与油灯：暖光 + 自发光火苗
-function candle(x, y, z, scene, animators, big = false) {
-  const g = new THREE.Group();
-  const stick = new THREE.Mesh(new THREE.CylinderGeometry(big ? 0.05 : 0.025, big ? 0.06 : 0.03, big ? 0.8 : 0.3, 10), M.lacquerRed());
-  stick.position.y = (big ? 0.4 : 0.15); g.add(stick);
-  const flame = new THREE.Mesh(new THREE.SphereGeometry(big ? 0.06 : 0.035, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffd080 }));
-  flame.scale.y = 1.8; flame.position.y = big ? 0.86 : 0.34; g.add(flame);
-  const light = new THREE.PointLight(0xff9a3a, big ? 18 : 6, big ? 14 : 8, 2);
-  light.position.copy(flame.position); g.add(light);
-  g.position.set(x, y, z);
-  scene.add(g);
-  animators.push((dt, t) => { const f = 1 + 0.15 * Math.sin(t * 13 + x * 7) * Math.sin(t * 7 + z * 3); light.intensity = (big ? 18 : 6) * f; flame.scale.set(f, 1.8 * f, f); });
-  return g;
-}
-
-export async function furnishTemple(scene, temple, { onProgress, onStatue, addView }) {
-  const halls = temple.halls || {};
-  const animators = temple.animators ||= [];
-  const jobs = [];
-  let done = 0;
-  const total = 30;
-  const place = (id, hallKey, fn) => {
-    const hall = halls[hallKey];
-    jobs.push(loadStatue(id).then((g) => {
-      const h = g.userData.statue.height;
-      const kind = id.startsWith('king') ? 'king' : id.startsWith('buddha') ? 'buddha' : id.startsWith('arhat') ? 'arhat' : id;
-      const target = SIZES[kind] || 2.5;
-      g.scale.setScalar(target / h);
-      fn(g, interiorOf(hall), target);
-      scene.add(g);
-      onStatue?.(g);
-      onProgress?.(++done / total, `供奉 ${g.userData.statue.name}`);
-    }).catch((e) => { console.error(id, e); onProgress?.(++done / total, '…'); }));
-  };
-
-  // ============ 天王殿：弥勒居中朝南，韦驮背对弥勒朝北，四天王分列东西 ============
-  const tw = interiorOf(halls.tianwang);
-  const twBack = halls.tianwang.z + halls.tianwang.userData.innerRows.back;
-  {
-    const az = twBack + 2.3;
-    const alt = altarPlatform(4.2, 3.2, 1.0); alt.position.set(0, tw.floorY, az); scene.add(alt);
-    place('maitreya', 'tianwang', (g, I) => { g.position.set(0, I.floorY + alt.userData.top, az + 0.1); });
-    const back = mandorla(1.75, 2.5, { headY: 0.35 }); back.scale.setScalar(1.9); back.position.set(0, tw.floorY + alt.userData.top + 1.5, az - 1.5); scene.add(back);
-    const wz = twBack - 1.2;
-    place('weituo', 'tianwang', (g, I) => { g.position.set(0, I.floorY + 0.6, wz); g.rotation.y = Math.PI; });
-    const ped = altarPlatform(2.2, 2.2, 0.6); ped.position.set(0, tw.floorY, wz); scene.add(ped);
-    // 四天王：东侧（+x）持国、增长；西侧（-x）广目、多闻；均面向中轴
-    const twFront = halls.tianwang.z + halls.tianwang.userData.innerRows.front;
-    const kings = [['king_east', 1, twFront + 1.3], ['king_south', 1, twBack - 1.3], ['king_west', -1, twFront + 1.3], ['king_north', -1, twBack - 1.3]];
-    for (const [id, sx, z] of kings) {
-      const x = sx * 6.6;
-      const ped2 = altarPlatform(2.4, 2.4, 0.5); ped2.position.set(x, tw.floorY, z); scene.add(ped2);
-      place(id, 'tianwang', (g, I) => { g.position.set(x, I.floorY + 0.5, z); g.rotation.y = sx > 0 ? -Math.PI / 2 : Math.PI / 2; });
-    }
-    for (const x of [-1.5, 1.5]) candle(x, tw.floorY + alt.userData.top, az + 1.3, scene, animators, false);
-    addView?.('天王殿', [0.6, tw.floorY + 1.9, tw.zMax + 2.6], [0, tw.floorY + 2.6, az]);
-    addView?.('四大天王', [-1.0, tw.floorY + 2.2, twFront + 1.3], [6.6, tw.floorY + 2.6, twFront + 1.3]);
-    addView?.('韦驮', [2.8, tw.floorY + 2.0, twBack + 1.2], [0, tw.floorY + 2.4, wz]);
-  }
-
-  // ============ 大雄宝殿：横三世佛（药师-释迦-阿弥陀），迦叶阿难侍立，十八罗汉分列两厢，海岛观音在后 ============
-  const dx = interiorOf(halls.daxiong);
-  const dxBack = halls.daxiong.z + halls.daxiong.userData.innerRows.back;
-  {
-    const az = dxBack + 3.2;
-    const alt = altarPlatform(16, 5.0, 0.9); alt.position.set(0, dx.floorY, az); scene.add(alt);
-    const top = dx.floorY + alt.userData.top;
-    const trio = [['buddha_bhaisajya', 5.2], ['buddha_sakyamuni', 0], ['buddha_amitabha', -5.2]];
-    for (const [id, x] of trio) {
-      const th = lotusThrone(0.95); th.scale.setScalar(1.65); th.position.set(x, top, az); scene.add(th);
-      const seatY = top + th.userData.top * 1.65;
-      // 背光与造像同缩放、同原点（座面中心），头光正对佛头
-      place(id, 'daxiong', (g) => { g.position.set(x, seatY, az); const back = buddhaMandorla(); back.scale.copy(g.scale); back.position.copy(g.position); scene.add(back); });
-    }
-    place('kasyapa', 'daxiong', (g) => { g.position.set(-2.3, top, az + 1.9); g.rotation.y = 0.35; });
-    place('ananda', 'daxiong', (g) => { g.position.set(2.3, top, az + 1.9); g.rotation.y = -0.35; });
-    for (const x of [-3.6, 3.6]) candle(x, top, az + 2.2, scene, animators, true);
-    // 十八罗汉：东西两厢各九尊，面向中轴
-    const n = 9;
-    for (let i = 0; i < 18; i++) {
-      const side = i < n ? 1 : -1, k = i % n;
-      const x = side * (dx.xMax - 1.4);
-      const z = dx.zMin + 1.2 + (k + 0.5) * ((dx.zMax - dx.zMin - 2.4) / n);
-      const ped = altarPlatform(1.5, 1.5, 0.9); ped.position.set(x, dx.floorY, z); scene.add(ped);
-      place('arhat_' + (i + 1), 'daxiong', (g) => { g.position.set(x, dx.floorY + 0.9, z); g.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2; });
-    }
-    // 海岛观音：后金柱之后，面北（朝向后门）
-    const gz = dxBack - 1.25;
-    place('guanyin', 'daxiong', (g, I) => { g.position.set(0, I.floorY + 0.9, gz); g.rotation.y = Math.PI; });
-    const gped = altarPlatform(2.2, 2.0, 0.9); gped.position.set(0, dx.floorY, gz); scene.add(gped);
-    addView?.('大雄宝殿外观', [22, 9, dx.zMax + 26], [0, 9, dx.cz]);
-    addView?.('大雄宝殿', [0, dx.floorY + 2.6, dx.zMax - 1.5], [0, dx.floorY + 4.0, az]);
-    addView?.('释迦牟尼佛', [0.8, dx.floorY + 3.6, az + 6], [0, dx.floorY + 4.2, az]);
-    addView?.('十八罗汉', [dx.xMax - 7, dx.floorY + 2.4, dx.zMax - 1.0], [dx.xMax - 1.4, dx.floorY + 1.8, (dx.zMin + dx.zMax) / 2 - 1]);
-    addView?.('海岛观音', [-3.4, dx.floorY + 2.8, gz - 0.4], [0, dx.floorY + 2.8, gz]);
-  }
-  await Promise.all(jobs);
-}
+void V;
