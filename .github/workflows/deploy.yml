@@ -27,7 +27,12 @@ jobs:
           cache: npm
       - run: npm ci
       # 造像网格（*.bin，100+ MB）不入库，在 CI 中重新烘焙
-      - run: node tools/bake.mjs --force
+      # 造像源码没变时直接用上次的结果，不重新烘焙
+      - uses: actions/cache@v4
+        with:
+          path: public/statues/*.bin
+          key: statues-${{ hashFiles('src/sculpt/**', '!src/sculpt/beasts/**', 'tools/bake.mjs') }}
+      - run: node tools/bake.mjs --threads=4
       - run: npx vite build --base=/${{ github.event.repository.name }}/
       - uses: actions/upload-pages-artifact@v3
         with:

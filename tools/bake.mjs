@@ -4,6 +4,7 @@
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import { writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
 import { STATUE_LIST } from '../src/sculpt/list.js';
 
 const { STATUES } = await import('../src/sculpt/registry.js');
@@ -47,7 +48,7 @@ if (!isMainThread) {
   const workers = Array.from({ length: Math.min(N, 24) }, () => { const w = new Worker(new URL(import.meta.url)); w.on('message', (m) => on(w, m)); w.on('error', (e) => { console.error(e); process.exit(1); }); idle.push(w); return w; });
   const pump = () => {
     while (idle.length) {
-      if (!queue.length && next < todo.length) { const j = todo[next++]; const job = { key: j.id, type: j.type, params: j.params, q: j.q, file: j.file.href ? new URL(j.file).pathname.replace(/^\//, '') : j.file }; job.file = decodeURIComponent(job.file); state.set(j.id, { job, tiles: [], wait: 0 }); queue.push({ kind: 'plan', job }); }
+      if (!queue.length && next < todo.length) { const j = todo[next++]; const job = { key: j.id, type: j.type, params: j.params, q: j.q, file: fileURLToPath(j.file) }; state.set(j.id, { job, tiles: [], wait: 0 }); queue.push({ kind: 'plan', job }); }
       const t = queue.shift(); if (!t) break; idle.pop().postMessage(t);
     }
   };
